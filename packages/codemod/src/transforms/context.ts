@@ -7,8 +7,7 @@ import {
   SyntaxKind,
   ts,
   type VariableDeclaration,
-  VariableDeclarationKind,
-  type VariableDeclarationList
+  VariableDeclarationKind
 } from 'ts-morph';
 
 export const TODO = 'TODO(dynamodb-orm): ';
@@ -271,6 +270,11 @@ export function unwrap(node: Node): Node {
   return node;
 }
 
-export const isConstDeclaration = (v: VariableDeclaration): boolean =>
-  (v.getParentOrThrow() as VariableDeclarationList).getDeclarationKind() ===
-  VariableDeclarationKind.Const;
+export const isConstDeclaration = (v: VariableDeclaration): boolean => {
+  const list = v.getParentOrThrow();
+  // A catch clause's variable has no declaration list.
+  return (
+    Node.isVariableDeclarationList(list) &&
+    list.getDeclarationKind() === VariableDeclarationKind.Const
+  );
+};

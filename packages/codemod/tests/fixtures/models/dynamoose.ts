@@ -15,7 +15,7 @@ export class Customer extends Item {
 }
 
 // An item whose fields hold items too: a field is not an item of the model that read it.
-export class Invoice extends Item {
+export class Note extends Item {
   id!: string;
   customer!: Customer;
   transaction!: Customer;
@@ -38,9 +38,9 @@ export const replaceOrderModel = () => {
   ReplaceableOrderModel = createOrderModel();
 };
 
-const invoiceSchema = new dynamoose.Schema({
+const noteSchema = new dynamoose.Schema({
   id: {type: String, hashKey: true},
   customer: Object,
   transaction: Object
 });
-export const InvoiceModel = dynamoose.model<Invoice>('Invoice', invoiceSchema);
+export const NoteModel = dynamoose.model<Note>('Note', noteSchema);

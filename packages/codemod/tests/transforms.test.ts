@@ -20,9 +20,9 @@ const runs = {
 } as const;
 
 const SAVE =
-  'save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a factory call, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read';
+  'save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read';
 const PROVEN =
-  'an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a factory call';
+  'an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call';
 const DELETE = `delete(): only x.delete() on ${PROVEN}, is converted, to M.delete(x)`;
 const DEFAULTS = `withDefaults(): only x.withDefaults() on ${PROVEN}, is converted, to M.withDefaults(x)`;
 const SPY = `spyOn(x, 'save'): only a spy on ${PROVEN}, is converted, to spyOn(M, 'create')`;
@@ -262,34 +262,45 @@ describe('unknown shapes', () => {
 // own, so a regression in one shape cannot hide another.
 describe('shapes that prove no table', () => {
   const todos: Record<string, [number, string][]> = {
-    // A model bound in a loop: a loop variable, an element of a list, a factory called in the loop body.
+    // A model bound in a loop: a loop variable, an element of a list, a model() call in the loop body.
     'loops.ts': [
       // Test shapes are marked first.
-      [22, SPY],
-      [42, SPY],
-      [12, DELETE],
-      [21, DELETE],
-      [30, DELETE],
-      [40, DELETE],
-      [41, DEFAULTS],
-      [52, DELETE]
+      [23, SPY],
+      [43, SPY],
+      [13, DELETE],
+      [22, DELETE],
+      [31, DELETE],
+      [41, DELETE],
+      [42, DEFAULTS],
+      [53, DELETE],
+      // The model() call itself, whose schema is not in this file.
+      [
+        51,
+        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
+      ],
+      [8, 'dynamoose.Schema: define the model with model(name, schema, options)']
     ],
     'reads.ts': [
-      // A model whose get reads another table.
+      // A model whose get reads another table: Object.assign, and a function's result.
       [10, SAVE],
       [12, DELETE],
+      [21, SAVE],
+      [23, DELETE],
       // A local binding named undefined.
-      [20, DELETE],
-      // A field of an item: an object pattern, a nested pattern, an item cast to a list, an element access, a member.
-      [26, DELETE],
-      [27, DEFAULTS],
       [31, DELETE],
-      [36, DELETE],
+      // A field of an item: an object pattern, a nested pattern, a list cast to an item, an item cast to a list, an
+      // element access, a member.
+      [37, DELETE],
+      [38, DEFAULTS],
       [42, DELETE],
-      [48, DELETE],
-      [49, DELETE],
-      [50, DELETE],
-      [55, DELETE]
+      [47, DELETE],
+      [53, DELETE],
+      [54, DELETE],
+      [60, DELETE],
+      [66, DELETE],
+      [67, DELETE],
+      [68, DELETE],
+      [73, DELETE]
     ],
     'tables.ts': [
       // A spy on a helper's item; a spy where another binding has the model's name.
@@ -343,6 +354,16 @@ describe('shapes that prove no table', () => {
 describe.each([
   // Two removals that touch: the import's line break and the table() call after it.
   ['removals', []],
+  // A catch clause's variable, which has no declaration list.
+  [
+    'catch-clause',
+    [
+      [8, DELETE],
+      [9, SAVE]
+    ]
+  ],
+  // Two typed consts that name each other.
+  ['alias-cycle', [[8, DELETE]]],
   // A schema in a for statement's head has no statement for its options.
   [
     'schema-loop',

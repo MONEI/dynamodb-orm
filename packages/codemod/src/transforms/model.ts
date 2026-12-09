@@ -13,7 +13,6 @@ import {
   type Type,
   type TypeNode,
   type VariableDeclaration,
-  type VariableDeclarationList,
   VariableDeclarationKind
 } from 'ts-morph';
 import {
@@ -92,7 +91,7 @@ const isRead = (name: string) => READS.has(name) || /^[a-z]\w*Get$/.test(name);
 const ITEM_FILE = /[\\/]dist[\\/]Item\.d\.ts$/;
 /** The items `assignedModel` proves the model of, as the TODO messages name them. */
 const PROVEN =
-  'an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a factory call';
+  'an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call';
 
 /** Rewrites dynamoose model and item members, and marks the ones without an equivalent. */
 export function transformModels(ctx: Context): void {
@@ -343,9 +342,13 @@ function getBoundModels(
   return {models: init ? [modelOf(init, {isList: false})] : [], scope};
 }
 
-/** Where a variable lives: its block, the loop for a loop head's variable, the function for a `var`. */
+/**
+ * Where a variable lives: its block, the loop for a loop head's variable, the function for a `var`, the catch
+ * clause for its variable.
+ */
 function scopeOfBinding(decl: VariableDeclaration): Node {
-  const list = decl.getParentOrThrow() as VariableDeclarationList;
+  const list = decl.getParentOrThrow();
+  if (!Node.isVariableDeclarationList(list)) return list;
   if (list.getDeclarationKind() === VariableDeclarationKind.Var)
     return functionOf(decl) ?? decl.getSourceFile();
   const holder = list.getParentOrThrow();
@@ -413,28 +416,35 @@ function queryModel(node: Node): Node | undefined {
 /**
  * A model reference that is one model, whose reads come from its own table, while `scope` runs: an import or a
  * namespace import's member of a const export, or a const named by an identifier and set to such a model or to a
- * call of a function named by an identifier or of dynamoose's `model` (a factory is trusted to make a model of
- * its own table). The const's block holds `scope`, so no loop binds it anew while an item lives. A loop
- * variable, a parameter, a destructured binding, a let and any other value (`Object.assign(…)`, `models[i]`,
- * `a.b`) can hold another model, or one whose reads come from another table.
+ * dynamoose `model(…)` call. The const's block holds `scope`, so no loop binds it anew while an item lives. A loop
+ * variable, a parameter, a destructured binding, a let and any other value (a factory's result,
+ * `Object.assign(…)`, `models[i]`, `a.b`) can hold another model, or one whose reads come from another table.
  */
 function isProvenModel(model: Node, scope: Node = model): boolean {
-  // A const that refers to itself through others is typed `any`, which isModel refuses: the recursion ends.
-  if (!isModel(model) || !isStableReference(model, model)) return false;
-  if (!Node.isIdentifier(model)) return true;
-  const decl = model.getSymbol()?.getDeclarations()[0];
-  if (!Node.isVariableDeclaration(decl)) return !Node.isBindingElement(decl);
-  const init = decl.getInitializer();
-  if (!init || !scopeOfBinding(decl).containsRange(scope.getPos(), scope.getEnd())) return false;
-  const value = strip(init);
-  if (Node.isIdentifier(value)) return isProvenModel(value);
-  const callee = Node.isCallExpression(value) ? value.getExpression() : undefined;
-  return (
-    Node.isIdentifier(callee) ||
-    (Node.isPropertyAccessExpression(callee) &&
-      callee.getName() === 'model' &&
-      fromDynamoose(callee.getNameNode().getSymbol()))
-  );
+  const seen = new Set<Node>();
+  for (let ref = model, at = scope; ; at = ref) {
+    if (!isModel(ref) || !isStableReference(ref, ref)) return false;
+    if (!Node.isIdentifier(ref)) return true;
+    const decl = ref.getSymbol()?.getDeclarations()[0];
+    if (!Node.isVariableDeclaration(decl)) return !Node.isBindingElement(decl);
+    const init = decl.getInitializer();
+    // Two consts can name each other when both are typed.
+    if (seen.has(decl) || !init || !scopeOfBinding(decl).containsRange(at.getPos(), at.getEnd()))
+      return false;
+    seen.add(decl);
+    const value = strip(init);
+    if (!Node.isIdentifier(value)) return isModelCall(value);
+    ref = value;
+  }
+}
+
+/** A call of dynamoose's `model`, as `dynamoose.model(…)` or an imported `model(…)`. */
+function isModelCall(node: Node): boolean {
+  const callee = Node.isCallExpression(node) ? node.getExpression() : undefined;
+  const name = Node.isPropertyAccessExpression(callee) ? callee.getNameNode() : callee;
+  const symbol = name?.getSymbol();
+  const target = symbol?.isAlias() ? symbol.getAliasedSymbol() : symbol;
+  return target?.getName() === 'model' && fromDynamoose(target);
 }
 
 /** The symbol an identifier refers to as a value: a shorthand property (`{x}`) refers to the variable, not the key. */
@@ -763,7 +773,7 @@ function save(
   if (!origin || !isProvenModel(origin.model) || !isStableReference(origin.model, call)) {
     ctx.todo(
       call,
-      'save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a factory call, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read'
+      'save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read'
     );
     return;
   }

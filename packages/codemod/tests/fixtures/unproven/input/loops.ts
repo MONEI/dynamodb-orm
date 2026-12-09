@@ -1,10 +1,11 @@
-import {createOrderModel, OrderModel} from '#models';
+import dynamoose from '@acme/dynamoose';
+import {createOrderModel, type Order, OrderModel} from '#models';
 
 // A model bound in a loop can be another model on each pass, so the item may come from an earlier pass.
 const ArchivedModel = createOrderModel();
 type Data = {id: string; status: string; total: number};
 declare const vi: {spyOn(target: object, member: string): unknown};
-declare function modelOf(name: string): typeof OrderModel;
+declare const schema: InstanceType<typeof dynamoose.Schema>;
 
 export async function loopVariable(data: Data) {
   let item;
@@ -43,11 +44,11 @@ export async function picked(key: {id: string}) {
   }
 }
 
-// A model factory called in the loop: each pass may make the model of another table.
+// A model made in the loop: each pass makes the model of another table.
 export async function perPass(data: Data, names: string[]) {
   let item;
   for (const name of names) {
-    const M = modelOf(name);
+    const M = dynamoose.model<Order>(name, schema);
     if (name === names[0]) item = new M(data);
     await item!.delete();
   }
