@@ -8,8 +8,10 @@
 //   EQUIVALENCE_LIB_MODELS=<module exporting every ready model of this lib>
 //   pnpm equivalence:audit
 //
-// Per row: the model's `fromStored`, then each top-level attribute's schema on its own, then the whole schema. It
-// exits 1 when it read no model or fewer models than the module has, and on a table it cannot read to its end.
+// Per row, page by page: the model's `fromStored`, then each top-level attribute's schema on its own, then the whole
+// schema. A check that answers asynchronously counts as `checkThrew` with the class of the error Zod throws; a
+// rejection it leaves is counted on the console, never printed. It exits 1 when it read no model or fewer models
+// than the module has, and on a table it cannot read to its end.
 import {type AttributeValue, DynamoDBClient, ScanCommand} from '@aws-sdk/client-dynamodb';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
@@ -28,8 +30,16 @@ function fail(message: string): never {
   process.exit(1);
 }
 // An error's class name only: its message can quote a stored value.
-const classOf = (e: unknown) =>
-  e instanceof Error && /^[A-Za-z_$][\w$]*$/.test(e.name) ? e.name : 'Error';
+function classOf(e: unknown): string {
+  if (!(e instanceof Error)) return 'Error';
+  const name = e.name === 'Error' ? e.constructor.name : e.name;
+  return /^[A-Za-z_$][\w$]*$/.test(name) ? name : 'Error';
+}
+
+// Node would print the message of an error no code awaits.
+let lateRejections = 0;
+process.on('unhandledRejection', () => lateRejections++);
+process.on('uncaughtException', (e) => fail(`stopped (${classOf(e)})`));
 
 const required = (name: string) => process.env[name] ?? fail(`set ${name}`);
 const STAGE = required('EQUIVALENCE_STAGE');
@@ -132,13 +142,17 @@ const parse = (
     ? s.safeParse(v)
     : (() => {
         const r = s['~standard'].validate(v);
-        if (r instanceof Promise) throw new Error('async schema');
+        if (r instanceof Promise) {
+          r.catch(() => {});
+          throw new TypeError('the schema answers asynchronously');
+        }
         return r.issues
           ? {success: false, error: {issues: r.issues}}
           : {success: true, data: r.value};
       })();
 
-function auditTable(M: any, rows: StoredItem[], counts: Counts): void {
+/** Counts each page of rows as it comes, so no table is held whole; `finish` writes the lists into `counts`. */
+function auditorOf(M: any, counts: Counts) {
   const schema: Schema = M.schema;
   const shape: Record<string, Schema> = def(unwrap(schema)).shape;
   const paths = declaredPaths(schema);
@@ -146,7 +160,7 @@ function auditTable(M: any, rows: StoredItem[], counts: Counts): void {
   const issues = new Map<string, Counts['issues'][number]>();
   const errors = new Map<string, Counts['errors'][number]>();
   const dotted = new Set<string>();
-  for (const raw of rows) {
+  const audit = (raw: StoredItem) => {
     counts.rows++;
     const rowIssues = new Set<string>();
     const rowErrors = new Set<string>();
@@ -235,13 +249,18 @@ function auditTable(M: any, rows: StoredItem[], counts: Counts): void {
     for (const key of rowIssues) issues.get(key)!.rows++;
     for (const key of rowErrors) errors.get(key)!.rows++;
     if (rowIssues.size > 0 || rowErrors.size > 0) counts.failingRows++;
-  }
+  };
   // Sorted by their keys, so the output does not follow the scan order.
   const sorted = <T>(m: Map<string, T>) =>
     [...m].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, v]) => v);
-  counts.issues = sorted(issues);
-  counts.errors = sorted(errors);
-  counts.dottedNames.names = dotted.size;
+  return {
+    add: (rows: readonly StoredItem[]) => rows.forEach(audit),
+    finish() {
+      counts.issues = sorted(issues);
+      counts.errors = sorted(errors);
+      counts.dottedNames.names = dotted.size;
+    }
+  };
 }
 
 try {
@@ -266,16 +285,16 @@ try {
     results.push(counts);
     try {
       if (def(unwrap(M.schema))?.type !== 'object') throw new TypeError('not a Zod object schema');
-      const rows: StoredItem[] = [];
+      const auditor = auditorOf(M, counts);
       let ExclusiveStartKey: StoredItem | undefined;
       do {
         const page = await client.send(
           new ScanCommand({TableName: M.tableName, ExclusiveStartKey})
         );
-        rows.push(...(page.Items ?? []));
+        auditor.add(page.Items ?? []);
         ExclusiveStartKey = page.LastEvaluatedKey;
       } while (ExclusiveStartKey);
-      auditTable(M, rows, counts);
+      auditor.finish();
     } catch (e) {
       counts.error = classOf(e);
     }
@@ -286,6 +305,9 @@ try {
   client.destroy();
   mkdirSync(OUT, {recursive: true});
   writeFileSync(join(OUT, `audit-${STAGE}.json`), JSON.stringify(results, null, 2));
+  // A late rejection settles after its row's turn.
+  await new Promise((r) => setTimeout(r, 10));
+  if (lateRejections > 0) console.log(`late rejections of async checks: ${lateRejections}`);
   const read = results.filter((r) => !r.error).length;
   if (read === 0 || read < models.length) fail(`read ${read} of ${models.length} models`);
 } catch (e) {

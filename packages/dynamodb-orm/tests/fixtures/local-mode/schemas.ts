@@ -31,4 +31,5 @@ export const docsModel = (kinds: [string, ...string[]], renamed: string) =>
     }
   });
 
-export const emptyModel = () => model('empty', z.object({id: z.string()}), {hashKey: 'id'});
+export const emptyModel = () =>
+  model('empty', z.object({id: z.string(), at: z.date().optional()}), {hashKey: 'id'});

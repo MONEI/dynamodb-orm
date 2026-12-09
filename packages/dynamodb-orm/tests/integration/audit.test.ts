@@ -24,25 +24,36 @@ let stsCalls = 0;
 const RECORDS: Array<Record<string, AttributeValue>> = [
   // Valid, with an untrimmed name the schema would trim on a write-back.
   {
-    id: {S: 'r1'},
-    status: {S: 'open'},
+    id: {S: 'SECRET-r1'},
+    status: {S: 'SECRET-OPEN'},
     name: {S: ' SECRET-NAME '},
     choice: {S: 'SECRET-CHOICE'},
     info: {M: {city: {S: 'SECRET-CITY'}}}
   },
   // An invalid value under a record key.
   {
-    id: {S: 'r2'},
-    status: {S: 'open'},
+    id: {S: 'SECRET-r2'},
+    status: {S: 'SECRET-OPEN'},
     meta: {M: {'secret-record-key': {M: {n: {S: 'SECRET-VALUE'}}}}}
   },
   // A stored number fromStored cannot read, under a declared attribute and under an undeclared name.
-  {id: {S: 'r3'}, status: {S: 'open'}, amount: {N: '12345678901234567890.5'}},
-  {id: {S: 'r4'}, status: {S: 'open'}, secretUndeclared: {N: '12345678901234567890.5'}},
+  {id: {S: 'SECRET-r3'}, status: {S: 'SECRET-OPEN'}, amount: {N: '12345678901234567890.5'}},
+  {
+    id: {S: 'SECRET-r4'},
+    status: {S: 'SECRET-OPEN'},
+    secretUndeclared: {N: '12345678901234567890.5'}
+  },
   // A value out of the range of a check that throws.
-  {id: {S: 'r5'}, status: {S: 'open'}, ts: {N: '99999999999'}},
+  {id: {S: 'SECRET-r5'}, status: {S: 'SECRET-OPEN'}, ts: {N: '99999999999'}},
   // A dotted name.
-  {id: {S: 'r6'}, status: {S: 'closed'}, choice: {N: '7'}, 'secret.dotted': {S: 'SECRET-DOTTED'}}
+  {
+    id: {S: 'SECRET-r6'},
+    status: {S: 'SECRET-CLOSED'},
+    choice: {N: '7'},
+    'secret.dotted': {S: 'SECRET-DOTTED'}
+  },
+  // A value whose check answers asynchronously and rejects.
+  {id: {S: 'SECRET-r7'}, status: {S: 'SECRET-OPEN'}, code: {S: 'SECRET-CODE'}}
 ];
 
 async function audit(models: string): Promise<{status: number | null; output: string}> {
@@ -112,7 +123,7 @@ beforeAll(async () => {
     await client.send(
       new PutItemCommand({
         TableName: `${PROJECT}-${STAGE}-big`,
-        Item: {id: {N: id}, blob: {S: 'b'.repeat(390_000)}}
+        Item: {id: {N: id}, blob: {S: `SECRET-${'b'.repeat(390_000)}`}}
       })
     );
 });
@@ -147,32 +158,35 @@ describe('equivalence/local/audit.ts', {timeout: 60_000}, () => {
       {
         model: 'records',
         table: `${PROJECT}-${STAGE}-records`,
-        rows: 6,
-        failingRows: 4,
+        rows: 7,
+        failingRows: 5,
         issues: [
           {path: 'meta', code: 'invalid_type', expected: 'number', received: 'string', rows: 1}
         ],
         dottedNames: {names: 1, rows: 1},
         present: {
-          id: 6,
-          status: 6,
+          id: 7,
+          status: 7,
           meta: 1,
           amount: 1,
           ts: 1,
           name: 1,
           choice: 2,
           info: 1,
-          'info.city': 1
+          'info.city': 1,
+          code: 1
         },
         unions: {choice: {'0': 1, '1': 1}},
         changed: {name: 1},
         errors: [
+          {class: '$ZodAsyncError', cause: 'checkThrew', attribute: 'code', rows: 1},
           {class: 'MarshallError', cause: 'unreadableNumber', attribute: '<undeclared>', rows: 1},
           {class: 'MarshallError', cause: 'unreadableNumber', attribute: 'amount', rows: 1},
           {class: 'RangeError', cause: 'checkThrew', attribute: 'ts', rows: 1}
         ]
       }
     ]);
+    expect(output).toContain('late rejections of async checks: 2');
     for (const text of [json, output]) {
       expect(text).not.toMatch(/secret/i);
       expect(text).not.toContain('12345678901234567890');

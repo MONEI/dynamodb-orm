@@ -231,7 +231,8 @@ async function runEntry(entry: Entry): Promise<Result> {
     name: entry.name,
     table: entry.table,
     items: items.length,
-    uncovered: entry.paths
+    // A model with no sample is one gap, not one per path.
+    uncovered: (items.length === 0 ? [] : entry.paths)
       .filter((p) => !items.some((item) => present(item, p)))
       .map((path) => ({
         path,

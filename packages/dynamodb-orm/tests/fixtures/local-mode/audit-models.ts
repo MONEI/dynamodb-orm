@@ -14,13 +14,20 @@ export const Records = model(
   'records',
   z.object({
     id: z.string(),
-    status: z.enum(['open', 'closed']),
+    status: z.enum(['SECRET-OPEN', 'SECRET-CLOSED']),
     meta: z.record(z.string(), z.object({n: z.number()})).optional(),
     amount: z.number().optional(),
     ts: timestamp.optional(),
     name: z.string().trim().optional(),
     choice: z.union([z.string(), z.number()]).optional(),
-    info: z.object({city: z.string().optional()}).optional()
+    info: z.object({city: z.string().optional()}).optional(),
+    // A check that answers asynchronously, and rejects.
+    code: z
+      .string()
+      .refine(async (v) => {
+        throw new Error(`SECRET-ASYNC ${v}`);
+      })
+      .optional()
   }),
   {hashKey: 'id'}
 );
