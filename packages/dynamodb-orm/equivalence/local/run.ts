@@ -201,12 +201,12 @@ let samples: Record<string, StoredItem[]>;
 try {
   // sample.ts writes B and BS as base64 strings, as DynamoDB JSON does. A plain Uint8Array, as the SDK reads them: the
   // comparator tells a Buffer from a Uint8Array.
-  const bytes = (v: string) => new Uint8Array(Buffer.from(v, 'base64'));
+  const decodeBase64 = (v: string) => new Uint8Array(Buffer.from(v, 'base64'));
   samples = JSON.parse(readFileSync(SAMPLES, 'utf8'), (key, value) =>
     key === 'B' && typeof value === 'string'
-      ? bytes(value)
+      ? decodeBase64(value)
       : key === 'BS' && Array.isArray(value)
-        ? value.map(bytes)
+        ? value.map(decodeBase64)
         : value
   );
 } catch {
@@ -230,7 +230,7 @@ interface Result extends Partial<PairResult> {
   error?: string;
 }
 
-const withReason = <T extends object>(value: T, key: string): T & {reason?: string} =>
+const addReason = <T extends object>(value: T, key: string): T & {reason?: string} =>
   reasons[key] ? {...value, reason: reasons[key]} : value;
 
 async function runEntry(entry: Entry): Promise<Result> {
@@ -242,7 +242,7 @@ async function runEntry(entry: Entry): Promise<Result> {
     // A model with no sample is one gap, not one per path.
     uncovered: (items.length === 0 ? [] : entry.paths)
       .filter((p) => !items.some((item) => isPresent(item, p)))
-      .map((path) => withReason({path}, `${entry.name}:${path}`)),
+      .map((path) => addReason({path}, `${entry.name}:${path}`)),
     ...(entry.error && {error: entry.error})
   };
   if (items.length === 0 && reasons[entry.name]) result.noSampleReason = reasons[entry.name];
@@ -256,12 +256,10 @@ async function runEntry(entry: Entry): Promise<Result> {
       {dropExisting: process.env.EQUIVALENCE_DROP_LOCAL_TABLES === '1'}
     );
     Object.assign(result, pair, {
-      refused: pair.refused.map((r) =>
-        withReason(r, `${entry.name}:${r.step}:${r.path}:${r.kind}`)
-      ),
+      refused: pair.refused.map((r) => addReason(r, `${entry.name}:${r.step}:${r.path}:${r.kind}`)),
       uncompared: Object.entries(pair.consumer)
         .filter(([, c]) => c.compared === 0)
-        .map(([step]) => withReason({step}, `${entry.name}:${step}:uncompared`))
+        .map(([step]) => addReason({step}, `${entry.name}:${step}:uncompared`))
     });
   } catch (error) {
     result.error = error instanceof Error ? error.message : String(error);

@@ -53,6 +53,12 @@ const injections: Record<string, () => void> = {
       const item = await get(...args);
       return item && {...item, injected: 1};
     }),
+  // The removal of `title` writes `code`, then rejects as the old side does.
+  bothReject: () =>
+    replace(Docs, 'update', (update) => async (key, changes, options) => {
+      if (changes.$REMOVE?.includes('title')) await update(key, {code: 'written'}, options);
+      return update(key, changes, options);
+    }),
   // The removal of `code` throws a built-in JS error.
   typeError: () =>
     replace(Docs, 'update', (update) => (key, changes, options) => {

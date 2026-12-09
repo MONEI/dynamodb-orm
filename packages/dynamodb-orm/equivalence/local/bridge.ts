@@ -297,24 +297,22 @@ export async function runPair(
     if (found) found.count++;
     else result.refused.push({step, path, kind, count: 1});
   };
-  const problem = (label: string, step: string, what: string, detail: string) =>
+  const reportProblem = (label: string, step: string, what: string, detail: string) =>
     result.problems.push({label, kind: `${step}: ${what}`, detail});
   // A built-in JS error is a bug of that side, never a refusal.
-  const builtInErrors = (label: string, step: string, outcomes: Record<Which, Outcome>) => {
-    const found = (['old', 'new'] as const).filter((which) =>
-      BUILT_IN_ERRORS.has(errorName(outcomes[which]))
-    );
-    for (const which of found)
-      problem(
+  const sidesWithBuiltInError = (outcomes: Record<Which, Outcome>) =>
+    (['old', 'new'] as const).filter((which) => BUILT_IN_ERRORS.has(errorName(outcomes[which])));
+  const reportBuiltInErrors = (label: string, step: string, outcomes: Record<Which, Outcome>) => {
+    for (const which of sidesWithBuiltInError(outcomes))
+      reportProblem(
         label,
         step,
         'a built-in JS error',
         `the ${which} side rejects with a ${errorName(outcomes[which])}`
       );
-    return found.length > 0;
   };
-  const mismatch = (label: string, step: string, {old: o, new: n}: Record<Which, Outcome>) =>
-    problem(
+  const reportMismatch = (label: string, step: string, {old: o, new: n}: Record<Which, Outcome>) =>
+    reportProblem(
       label,
       step,
       o.outcome === 'resolve'
@@ -358,37 +356,41 @@ export async function runPair(
       }
       if (consumer) result.consumer[consumer]!.ran++;
       else result.builtInSteps++;
-      if (builtInErrors(label, w.step, outcomes)) return stored;
+      if (sidesWithBuiltInError(outcomes).length > 0) {
+        reportBuiltInErrors(label, w.step, outcomes);
+        return stored;
+      }
       if (w.mustFail) {
         for (const which of ['old', 'new'] as const) {
           const name = errorName(outcomes[which]);
           if (name !== 'ConditionalCheckFailedException')
-            problem(
+            reportProblem(
               label,
               w.step,
               'a false condition',
               `the ${which} side ${name ? `rejects with ${name}` : 'accepts'} it`
             );
           const d = difference([w.seed[which]], stored[which], '$', 'stored');
-          if (d) problem(label, w.step, 'a false condition changes the item', `${which}: ${d}`);
+          if (d)
+            reportProblem(label, w.step, 'a false condition changes the item', `${which}: ${d}`);
         }
         return stored;
       }
       if (outcomes.old.outcome !== outcomes.new.outcome) {
-        mismatch(label, w.step, outcomes);
+        reportMismatch(label, w.step, outcomes);
         return stored;
       }
       const d = difference(stored.old, stored.new, '$', 'stored');
       if (outcomes.old.outcome === 'reject') {
         refuse(w.step, w.path, outcomes);
-        if (d) problem(label, w.step, 'stored items differ after both sides reject', d);
+        if (d) reportProblem(label, w.step, 'stored items differ after both sides reject', d);
         return stored;
       }
       if (consumer) {
         result.consumer[consumer]!.compared++;
         if (!d) result.consumer[consumer]!.matched++;
       }
-      if (d) problem(label, w.step, 'stored items differ', d);
+      if (d) reportProblem(label, w.step, 'stored items differ', d);
       return stored;
     };
 
@@ -403,11 +405,12 @@ export async function runPair(
       const label = `item ${i} › read *`;
       const [o, n] = [reads.old, reads.new];
       const [x, y] = [o, n].map((r) => (r.outcome === 'resolve' ? r.value : undefined));
-      if (!builtInErrors(label, 'read', reads)) {
-        if (o.outcome !== n.outcome) mismatch(label, 'read', reads);
+      if (sidesWithBuiltInError(reads).length > 0) reportBuiltInErrors(label, 'read', reads);
+      else {
+        if (o.outcome !== n.outcome) reportMismatch(label, 'read', reads);
         else if (o.outcome === 'reject') refuse('read', '*', reads);
         else if (x === undefined || y === undefined)
-          problem(
+          reportProblem(
             label,
             'read',
             'a side does not find the seeded item',
@@ -415,7 +418,7 @@ export async function runPair(
           );
         else {
           const d = difference(x, y);
-          if (d) problem(label, 'read', 'read values differ', d);
+          if (d) reportProblem(label, 'read', 'read values differ', d);
         }
       }
       const read = (x ?? y) as Item | undefined;
@@ -445,7 +448,7 @@ export async function runPair(
           for (const which of ['old', 'new'] as const)
             ops[which] = step(sides[which].model, clone(read));
         } catch (error) {
-          problem(
+          reportProblem(
             `item ${i} › ${name}`,
             name,
             'the step throws',
@@ -454,7 +457,7 @@ export async function runPair(
           continue;
         }
         if (ops.old.length !== ops.new.length) {
-          problem(
+          reportProblem(
             `item ${i} › ${name}`,
             name,
             'the sides give different operation counts',

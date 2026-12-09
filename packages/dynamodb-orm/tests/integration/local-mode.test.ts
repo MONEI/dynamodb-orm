@@ -321,6 +321,33 @@ describe('equivalence/local/run.ts', {timeout: 60_000}, () => {
     );
   });
 
+  it('fails when both sides refuse a write but store different items', () => {
+    const {status, report: rows} = report({FIXTURE_INJECT: 'bothReject'});
+    expect(status).toBe(1);
+    const docs = byName(rows).docs!;
+    expect([docs.problems, docs.refused?.find((r) => r.step === 'remove')]).toStrictEqual([
+      [
+        {
+          label: 'item 0 › remove title',
+          kind: 'remove: stored items differ after both sides reject',
+          detail: '$[0].code.S: "abc" vs "written"'
+        },
+        {
+          label: 'item 1 › remove title',
+          kind: 'remove: stored items differ after both sides reject',
+          detail: '$[0].code: present on one side only'
+        }
+      ],
+      {
+        step: 'remove',
+        path: 'title',
+        kind: 'ValidationError/ValidationError',
+        count: 2,
+        reason: 'title is required'
+      }
+    ]);
+  });
+
   it.each([
     ['typeError', 'the new side rejects with a TypeError'],
     ['oldTypeError', 'the old side rejects with a TypeError']

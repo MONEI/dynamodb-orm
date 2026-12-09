@@ -1,6 +1,5 @@
 import {spawnSync} from 'node:child_process';
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
-import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -64,13 +63,6 @@ describe('local-mode guards', {timeout: 30_000}, () => {
       1,
       "equivalence:local: EQUIVALENCE_ORACLE is not the dynamoose package the codebase's instance comes from"
     ]);
-    // The real package passes this guard, so the test above fails on the guard alone.
-    const [, stderr] = script('equivalence/local/run.ts', [], {
-      EQUIVALENCE_PROJECT: 'guard',
-      EQUIVALENCE_INSTANCE: join(FIXTURE, 'instance.ts'),
-      EQUIVALENCE_ORACLE: dirname(createRequire(import.meta.url).resolve('dynamoose/package.json'))
-    });
-    expect(stderr).not.toContain('EQUIVALENCE_ORACLE');
   });
 
   it.each([

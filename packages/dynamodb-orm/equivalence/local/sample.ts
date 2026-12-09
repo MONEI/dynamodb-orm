@@ -17,7 +17,7 @@ import {readFileSync, writeFileSync} from 'node:fs';
 import {basename, dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {checkAccount} from './account.js';
-import {fail, isPresent, segmentsOf} from './shared.js';
+import {fail, isPresent, splitPath} from './shared.js';
 
 type StoredItem = Record<string, AttributeValue>;
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../.equivalence-local');
@@ -72,7 +72,7 @@ for (const {name, table, paths} of manifest.models) {
     for (const path of paths.filter((p) => !items.some((i) => isPresent(i, p)))) {
       // A filter cannot test every list element: it tests the path up to the first `[]`, and the scan keeps the
       // items that hold the whole path.
-      const segments = segmentsOf(path);
+      const segments = splitPath(path);
       const list = segments.indexOf('[]');
       const names = Object.fromEntries(
         (list === -1 ? segments : segments.slice(0, list)).map((s, i) => [`#p${i}`, s])
