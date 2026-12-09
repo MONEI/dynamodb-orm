@@ -1,0 +1,85 @@
+{
+  "name": "@monei-js/dynamodb-orm-codemod",
+  "version": "0.1.1",
+  "description": "Codemod that migrates dynamoose code and schemas to dynamodb-orm and Zod.",
+  "keywords": [
+    "dynamodb",
+    "dynamodb-orm",
+    "dynamoose",
+    "dynamoose-alternative",
+    "@monei-js/dynamodb-orm",
+    "codemod",
+    "migration",
+    "zod",
+    "typescript"
+  ],
+  "homepage": "https://github.com/MONEI/dynamodb-orm/tree/main/packages/codemod#readme",
+  "license": "MIT",
+  "author": "MONEI <support@monei.com> (https://monei.com)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MONEI/dynamodb-orm.git",
+    "directory": "packages/codemod"
+  },
+  "bugs": {
+    "url": "https://github.com/MONEI/dynamodb-orm/issues"
+  },
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "dynamodb-orm-codemod": "./dist/bin.js"
+  },
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "!dist/bin.cjs",
+    "!dist/bin.d.*",
+    "README.md"
+  ],
+  "sideEffects": [
+    "./dist/bin.js"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "prepack": "pnpm build",
+    "test": "pnpm --filter @monei-js/dynamodb-orm build && vitest run",
+    "test:integration": "pnpm --filter @monei-js/dynamodb-orm build && vitest run --config vitest.integration.config.ts",
+    "typecheck": "pnpm --filter @monei-js/dynamodb-orm build && tsc --noEmit",
+    "check:package": "publint && attw --pack . --profile node16"
+  },
+  "dependencies": {
+    "ts-morph": "^28.0.0"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.2",
+    "@aws-sdk/client-dynamodb": "^3.1159.0",
+    "@monei-js/dynamodb-orm": "workspace:*",
+    "@types/node": "^26.2.0",
+    "dynamoose": "4.2.0",
+    "publint": "^0.3.14",
+    "tsdown": "^0.15.7",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12",
+    "zod": "^4.6.7"
+  }
+}

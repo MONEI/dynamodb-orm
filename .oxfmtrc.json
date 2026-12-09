@@ -7,5 +7,11 @@
   "trailingComma": "none",
   "tabWidth": 2,
   "sortPackageJson": false,
-  "ignorePatterns": ["pnpm-lock.yaml", "docs/plans/**", ".equivalence-local/**"]
+  "ignorePatterns": [
+    "pnpm-lock.yaml",
+    "docs/plans/**",
+    ".equivalence-local/**",
+    "packages/codemod/tests/fixtures/**",
+    "packages/codemod/tests/.work-*/**"
+  ]
 }

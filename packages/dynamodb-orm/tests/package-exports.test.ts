@@ -6,7 +6,6 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
-  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -15,6 +14,7 @@ import {
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {afterAll, beforeAll, describe, expect, it, onTestFinished} from 'vitest';
+import {packInto} from './pack.js';
 
 const pkgDir = join(import.meta.dirname, '..');
 const root = join(pkgDir, '../..');
@@ -26,14 +26,7 @@ const node = (args: string[]) =>
 
 beforeAll(() => {
   work = mkdtempSync(join(tmpdir(), 'dynamodb-orm-pack-'));
-  // pnpm pack runs prepack, so this also proves the tarball gets a fresh build.
-  execFileSync('pnpm', ['pack', '--pack-destination', work], {cwd: pkgDir, stdio: 'ignore'});
-  const tarball = readdirSync(work).find((f) => f.endsWith('.tgz'));
-  if (!tarball) throw new Error('pnpm pack produced no tarball');
-  execFileSync('tar', ['-xzf', tarball], {cwd: work});
-  mkdirSync(join(work, 'node_modules/@monei-js'), {recursive: true});
-  installed = join(work, 'node_modules/@monei-js/dynamodb-orm');
-  renameSync(join(work, 'package'), installed);
+  installed = packInto(pkgDir, work, '@monei-js/dynamodb-orm');
   // What a consumer's install adds next to the package: the peer dependency and the dependencies.
   mkdirSync(join(work, 'node_modules/@aws-sdk'));
   for (const dep of ['@aws-sdk/client-dynamodb', '@aws-sdk/util-dynamodb', 'zod']) {
@@ -150,7 +143,8 @@ describe('a consumer without Zod', () => {
 
 describe('release manifests', () => {
   const read = (p: string) => JSON.parse(readFileSync(join(root, p), 'utf8'));
-  const published = [read('packages/dynamodb-orm/package.json')];
+  const packageDirs = ['packages/dynamodb-orm', 'packages/codemod'];
+  const published = packageDirs.map((dir) => read(`${dir}/package.json`));
 
   it('keeps the root manifest private and differently named', () => {
     const rootPkg = read('package.json');
@@ -158,9 +152,15 @@ describe('release manifests', () => {
     expect(published.map((p) => p.name)).not.toContain(rootPkg.name);
   });
 
-  it('builds on prepack and never forces provenance', () => {
+  it('builds on prepack, ships dist and the README, and never forces provenance', () => {
+    // The codemod leaves out the CJS bin and the bin declarations: only `bin` runs dist/bin.js.
+    const files: Record<string, string[]> = {
+      '@monei-js/dynamodb-orm': ['dist', 'README.md'],
+      '@monei-js/dynamodb-orm-codemod': ['dist', '!dist/bin.cjs', '!dist/bin.d.*', 'README.md']
+    };
     for (const p of published) {
       expect(p.scripts.prepack, p.name).toBe('pnpm build');
+      expect(p.files, p.name).toEqual(files[p.name]);
       expect(p.publishConfig, p.name).not.toHaveProperty('provenance');
     }
     expect(readdirSync(root)).not.toContain('.npmrc');
@@ -168,8 +168,10 @@ describe('release manifests', () => {
   });
 
   // npm packs a LICENSE from the package directory only, never the repository root's.
-  it('gives the package a copy of the root LICENSE', () => {
+  it('gives each package a copy of the root LICENSE', () => {
     const license = readFileSync(join(root, 'LICENSE'), 'utf8');
-    expect(readFileSync(join(root, 'packages/dynamodb-orm/LICENSE'), 'utf8')).toBe(license);
+    for (const dir of packageDirs) {
+      expect(readFileSync(join(root, dir, 'LICENSE'), 'utf8'), dir).toBe(license);
+    }
   });
 });

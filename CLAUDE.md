@@ -1,6 +1,6 @@
 # dynamodb-orm — Dev Guide
 
-pnpm workspace for `@monei-js/dynamodb-orm` (core + `@monei-js/dynamodb-orm/zod`, in `packages/dynamodb-orm`). Public repo, MIT, owned by MONEI Digital Payments S.L. User docs: `README.md`, `docs/migration-from-dynamoose.md`, `docs/benchmarks.md`.
+pnpm workspace for `@monei-js/dynamodb-orm` (core + `@monei-js/dynamodb-orm/zod`, in `packages/dynamodb-orm`) and `@monei-js/dynamodb-orm-codemod` (bin `dynamodb-orm-codemod`, in `packages/codemod`). Public repo, MIT, owned by MONEI Digital Payments S.L. User docs: `README.md`, `docs/migration-from-dynamoose.md`, `docs/benchmarks.md`.
 
 ## Commands (root)
 
@@ -8,8 +8,10 @@ pnpm workspace for `@monei-js/dynamodb-orm` (core + `@monei-js/dynamodb-orm/zod`
 pnpm lint              # oxlint
 pnpm format            # oxfmt (pnpm check: verify only, as CI does)
 pnpm typecheck         # tsc --noEmit per package
-pnpm test              # unit + type tests, the snippet gate, the packed-tarball test; real network is blocked
-pnpm test:integration  # needs DynamoDB Local on 127.0.0.1:8000:
+pnpm test              # unit + type tests, the snippet gate, the packed-tarball tests and the codemod fixture
+                       #   tests (the codemod's scripts build the library first); real network is blocked
+pnpm test:integration  # both packages: the library's tests and the codemod's integration test
+                       # needs DynamoDB Local on 127.0.0.1:8000:
                        #   docker run --rm -p 8000:8000 amazon/dynamodb-local:3.3.2
 pnpm check:package     # build + publint + attw (--profile node16)
 pnpm bench             # CPU benchmark on a stub client (builds dist, runs a bundle under plain node)
@@ -17,7 +19,7 @@ pnpm test:bench        # benchmark smoke + gate tests
 pnpm equivalence:local # local mode only, see below
 ```
 
-Run `pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm check:package` after every change. Run `pnpm test:integration` after any change to a write, read, update, query, transaction or batch path.
+Run `pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm check:package` after every change. Run `pnpm test:integration` after any change to a write, read, update, query, transaction or batch path, and after any change to the codemod's schema or model transforms (`packages/codemod/tests/integration/schema-semantic.test.ts` checks the stored items of its output).
 
 ## Rules
 
@@ -26,11 +28,12 @@ Run `pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm check:packa
 - **Equivalence first.** A behaviour change starts as a corpus case in `equivalence/corpus.ts` (or `update-corpus.ts`), run on both sides. An accepted difference needs an allowlist entry with a numbered reason and a guide section; a stale entry fails.
 - **Expected test values are literals** from the DynamoDB API reference or from bytes dynamoose 4.2.0 produced. Never compute them with this lib's own code. No tautological or redundant tests.
 - **Integration tests check raw stored items** (a raw SDK `GetItem`/`Scan`), not only what the lib returns. They use DynamoDB Local only; never point a test at real AWS.
-- **Snippet gate.** Every `ts` block in `README.md` and the migration guide compiles (`tests/docs-snippets.test.ts`): lib blocks against the source entry points, dynamoose blocks against dynamoose 4.2.0's types. Any other fence language must be `sh` or `text`.
+- **Snippet gate.** Every `ts` block in `README.md`, the migration guide and `packages/codemod/README.md` compiles (`tests/docs-snippets.test.ts`): lib and codemod blocks against the source entry points, dynamoose blocks against dynamoose 4.2.0's types. Any other fence language must be `sh` or `text`.
 - **No import side effects.** Importing either entry point changes no global, prototype or env, and builds no client (`tests/plan.test.ts`). So `src/` never imports `zod` at runtime (it writes Zod globals): type imports only, and `extendZod(z)` takes the caller's Zod.
 - **Fail loud** where dynamoose warns, guesses or sends an invalid request: `ConfigError` (model setup, or the first key/condition/query value whose field validates asynchronously), `ExpressionError` (paths, conditions, updates, keys, batches, transactions), `ValidationError` (schema), `MarshallError` (a value that cannot be stored). Only `update(item)` with a non-object throws a `TypeError`.
-- **Release traps:** the root manifest stays private and named `dynamodb-orm-workspace`; the package builds on `prepack` and ships `dist` + `README.md`; `provenance` lives only on the `release.yml` publish flag, never in `publishConfig` or `.npmrc`. `tests/package-exports.test.ts` guards them.
-- **Release:** set the package's `version` and its `CHANGELOG.md` entry, then push a tag `v<version>`; `release.yml` publishes it. Never publish by hand from an agent session.
+- **Codemod fixtures** (`packages/codemod/tests/fixtures`) are expected output byte for byte; oxfmt skips them. The codemod's TODO marker is `TODO(dynamodb-orm)`. The codemod's integration test reuses the library's equivalence harness and allowlist (D2, D9) and `tests/integration/setup.ts`. A change to any of them also runs `pnpm --filter @monei-js/dynamodb-orm-codemod test:integration`.
+- **Release traps:** the root manifest stays private and named `dynamodb-orm-workspace`; each package builds on `prepack`, ships `dist` + `README.md` (the codemod leaves out `dist/bin.cjs` and `dist/bin.d.*`) and has a copy of the root `LICENSE`; `provenance` lives only on the `release.yml` publish flag, never in `publishConfig` or `.npmrc`. `packages/dynamodb-orm/tests/package-exports.test.ts` guards them for both manifests.
+- **Release:** set the package's `version` and its `CHANGELOG.md` entry, then push its tag: `v<version>` for the library, `codemod-v<version>` for the codemod; `release.yml` publishes it. Never publish by hand from an agent session.
 
 ## Benchmark gate
 

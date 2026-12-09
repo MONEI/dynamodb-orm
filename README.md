@@ -23,10 +23,11 @@ updates, conditions and queries are typed from it. It reads and writes tables th
   <img alt="Bar chart, calls per second on a 60-attribute schema, higher is better. Create: dynamodb-orm 23,300, hand-written AWS SDK 20,100, dynamoose 256. Get: dynamodb-orm 107,000, hand-written AWS SDK 84,300, dynamoose 281. Update: dynamodb-orm 69,400, hand-written AWS SDK 66,800, dynamoose 78.8. Query of 100 items: dynamodb-orm 1,070, hand-written AWS SDK 836, dynamoose 3.76." src="docs/assets/benchmark-order-light.svg" width="800">
 </picture>
 
-| entry point                  | what it is                                          |
-| ---------------------------- | --------------------------------------------------- |
-| `@monei-js/dynamodb-orm`     | the library                                         |
-| `@monei-js/dynamodb-orm/zod` | the Zod 4 adapter: field metadata and `extendZod()` |
+| package / entry point            | what it is                                                                                                           |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `@monei-js/dynamodb-orm`         | the library                                                                                                          |
+| `@monei-js/dynamodb-orm/zod`     | the Zod 4 adapter: field metadata and `extendZod()`                                                                  |
+| `@monei-js/dynamodb-orm-codemod` | the codemod, bin `dynamodb-orm-codemod`: see [Migrate from dynamoose](#migrate-from-dynamoose-to-typescript-and-zod) |
 
 Pre-release: the API may still change before 1.0.
 
@@ -141,10 +142,19 @@ and the keys and indexes come from the model options.
 
 ## Migrate from dynamoose to TypeScript and Zod
 
-Convert each dynamoose `Schema` to a Zod schema plus model options, and each call site by the changed APIs.
-Then check the [Date storage](docs/migration-from-dynamoose.md#the-date-storage-trap) of every model that
-reads an existing table, and run your type check and tests. The
-[migration guide](docs/migration-from-dynamoose.md) lists every changed API.
+The codemod `@monei-js/dynamodb-orm-codemod` converts each dynamoose `Schema` to a Zod schema plus model
+options, and each call site by the changed APIs. It marks what it cannot convert with a
+`TODO(dynamodb-orm)` comment.
+
+```sh
+npx @monei-js/dynamodb-orm-codemod tsconfig.json --dry-run   # lists the files it would change
+npx @monei-js/dynamodb-orm-codemod tsconfig.json
+```
+
+Then convert each TODO by hand, check the
+[Date storage](docs/migration-from-dynamoose.md#the-date-storage-trap) of every model that reads an existing
+table, and run your type check and tests. The [migration guide](docs/migration-from-dynamoose.md) lists every
+changed API and [the codemod's options](docs/migration-from-dynamoose.md#the-codemod).
 
 ## The Zod adapter
 
@@ -220,8 +230,8 @@ can only validate a whole value), and keys and condition values are not transfor
 
 ## Docs
 
-The [migration guide](docs/migration-from-dynamoose.md) and the [benchmarks](docs/benchmarks.md). The TSDoc
-in the package types is the API reference.
+The [migration guide](docs/migration-from-dynamoose.md), the [codemod](packages/codemod/README.md) and the
+[benchmarks](docs/benchmarks.md). The TSDoc in the package types is the API reference.
 
 ## Contributing
 

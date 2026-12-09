@@ -4,3 +4,4 @@ dist/
 .equivalence-local/
 docs/plans/
 packages/dynamodb-orm/equivalence/local/summary.md
+packages/codemod/tests/.work-*/

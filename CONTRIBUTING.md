@@ -11,8 +11,13 @@ You need Node 24 or later, pnpm (the version in the root `package.json` `package
 pnpm install
 ```
 
-The repository is a pnpm workspace with one package: `packages/dynamodb-orm`, the library
-(`@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm/zod`).
+The repository is a pnpm workspace with two packages:
+
+- `packages/dynamodb-orm`: the library (`@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm/zod`).
+- `packages/codemod`: the codemod (`@monei-js/dynamodb-orm-codemod`, bin `dynamodb-orm-codemod`). Each
+  directory with `input/` and `output/` in `packages/codemod/tests/fixtures` is a fixture project: `input/`
+  is dynamoose code, `output/` the expected result, byte for byte. The fixture projects share the support
+  files `models/`, `lint.oxlintrc.json` and `tsconfig.base.json`. The formatter skips the fixtures.
 
 ## The gate
 
@@ -26,9 +31,10 @@ pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm check:package
 - `pnpm format` formats with oxfmt. `pnpm check` only verifies.
 - `pnpm lint` runs oxlint.
 - `pnpm typecheck` runs `tsc --noEmit` in each package.
-- `pnpm test` runs the unit and type tests, the snippet gate (every `ts` block in `README.md` and the
-  migration guide compiles) and the packed-tarball test. Tests cannot reach the network.
-- `pnpm check:package` builds the package and runs publint and attw.
+- `pnpm test` runs the unit and type tests, the snippet gate (every `ts` block in `README.md`, the
+  migration guide and the codemod's README compiles), the packed-tarball tests and the codemod fixture
+  tests. The codemod's scripts build the library first. Tests cannot reach the network.
+- `pnpm check:package` builds the packages and runs publint and attw.
 
 ## Integration tests and DynamoDB Local
 
@@ -47,8 +53,12 @@ docker run --rm -p 8127:8000 amazon/dynamodb-local:3.3.2
 DYNAMODB_LOCAL_ENDPOINT=http://127.0.0.1:8127 pnpm test:integration
 ```
 
-Run them after any change to a write, read, update, query, transaction or batch path. An integration test
-checks the raw stored item (a raw SDK `GetItem` or `Scan`), not only what the library returns.
+`pnpm test:integration` runs the integration tests of both packages. The codemod's integration test writes
+the items of its schema fixtures through dynamoose and through the codemod's output, and compares them.
+
+Run them after any change to a write, read, update, query, transaction or batch path, and after any change
+to the codemod's schema or model transforms. An integration test checks the raw stored item (a raw SDK
+`GetItem` or `Scan`), not only what the library returns.
 
 ## The equivalence suite
 
@@ -95,5 +105,8 @@ BASELINE=<base checkout>/packages/dynamodb-orm pnpm bench --gate
 
 ## Releases
 
-A maintainer sets the package's `version` and its `CHANGELOG.md` entry, then pushes a tag `v<version>`
-(for example `v0.1.0`). `.github/workflows/release.yml` publishes the package to npm with provenance.
+A maintainer sets the package's `version` and its `CHANGELOG.md` entry, then pushes its tag.
+`.github/workflows/release.yml` publishes the package to npm with provenance.
+
+- `v<version>` (for example `v0.1.0`) publishes `@monei-js/dynamodb-orm`.
+- `codemod-v<version>` (for example `codemod-v0.1.1`) publishes `@monei-js/dynamodb-orm-codemod`.

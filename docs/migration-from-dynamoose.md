@@ -41,10 +41,62 @@ same item (see [Updates](#updates)), and a table whose Dates are not in millisec
 ## Steps
 
 1. Install `@monei-js/dynamodb-orm`, `@aws-sdk/client-dynamodb` and `zod`.
-2. Convert each dynamoose `Schema` to a Zod schema plus model options, and each call site by the
-   [changed APIs](#changed-apis).
+2. Run [the codemod](#the-codemod). It converts each dynamoose `Schema` to a Zod schema plus model options,
+   and each call site by the [changed APIs](#changed-apis). Convert by hand what it marks with a TODO.
 3. Check the [Date storage](#the-date-storage-trap) of every model that reads an existing table.
 4. Run your type check and your tests. Read [tests that change](#tests-that-change).
+
+## The codemod
+
+`@monei-js/dynamodb-orm-codemod` rewrites a TypeScript project from dynamoose to dynamodb-orm. It reads the
+project through its `tsconfig.json` and transforms each source file of it. It skips declaration files and
+files in `node_modules`, and writes only the files whose text changed.
+
+```sh
+npm install --save-dev @monei-js/dynamodb-orm-codemod
+npx @monei-js/dynamodb-orm-codemod tsconfig.json --dry-run   # lists the files it would change
+npx @monei-js/dynamodb-orm-codemod tsconfig.json
+```
+
+- **What it converts.** `new dynamoose.Schema(def, settings)` becomes a Zod object plus a `<name>Options`
+  object (keys, indexes, `combine`, Date storage, timestamps). `dynamoose.model()` becomes `model()`. The
+  call sites move to the [changed APIs](#changed-apis): named imports, `Condition`, `transaction` (and
+  `vi.spyOn(orm, 'transaction')`), the client calls, `save()`, `toJSON()`, `methods.set` to `extend()`,
+  `conformToSchema` to `fromStored`, deep `dynamoose/dist/*` type imports to the exported types, and
+  `e instanceof ConditionalCheckFailedException` to `isConditionalCheckFailed(e)`.
+- **TODO markers.** A shape it cannot convert safely stays as it is, with a `// TODO(dynamodb-orm): …`
+  comment that says why and what to do. A schema or a `model()` with any part that does not convert stays
+  whole, and so does the code that depends on it. Fix each TODO by hand, or change the code and run the
+  codemod again. A second run over converted code changes nothing.
+- **Exit code.** 0 when nothing is left to do, 1 when a TODO is left, 2 for a bad command line, 3 when the
+  codemod failed. A TODO is left when the run finds a shape that it cannot convert, also with `--dry-run`
+  and also when an earlier run marked that shape. The codemod counts shapes, not comments: a
+  `TODO(dynamodb-orm)` comment above code that now converts does not count.
+- **Direct SDK imports.** It lists each named value import (`import {GetItemCommand} from …`) from
+  `@aws-sdk/client-dynamodb`, `@aws-sdk/lib-dynamodb` and `@aws-sdk/util-dynamodb`, with the dynamodb-orm API
+  that usually replaces it. It does not list type-only, namespace, default or side-effect imports,
+  `require()` calls or re-exports. It does not change the imports, except that it removes a
+  `ConditionalCheckFailedException` import whose uses it all rewrote.
+- **Formatting.** It does not format what it writes. Run the project's formatter after it.
+- **dynamoose must resolve.** It reads the project's types, so the project must still resolve `dynamoose`
+  when it runs. Remove dynamoose after the run.
+
+| option              | what it does                                                                                                        |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `--dry-run`         | computes the changes and lists the files, writes nothing                                                            |
+| `--source <module>` | a module that re-exports dynamoose (repeat it for more). `dynamoose` and any `@<scope>/dynamoose` always count      |
+| `--target <module>` | the module the rewritten code imports dynamodb-orm names from. Default `@monei-js/dynamodb-orm`                     |
+| `--zod <module>`    | the module the converted schemas read Zod from, as `import * as z from '<module>'`. Default `import {z} from 'zod'` |
+
+A codebase that wraps dynamoose in its own module (`@acme/db` re-exports dynamoose and adds helpers) passes
+that module as a source and, when the wrapper re-exports dynamodb-orm after the move, as the target:
+
+```sh
+npx @monei-js/dynamodb-orm-codemod tsconfig.json --source @acme/db --target @acme/db
+```
+
+The same run is a function, `migrate({tsconfig, sources, target, zod, dryRun})`. It returns `changed` (each
+file's path and new text), `todos` (`file`, `line`, `message`) and `sdkImports`.
 
 ## Changed APIs
 

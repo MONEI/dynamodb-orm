@@ -9,4 +9,5 @@ that we got the report, and tell you when a fix is released.
 
 ## Supported versions
 
-Only the latest release of `@monei-js/dynamodb-orm` gets security fixes.
+Only the latest release of `@monei-js/dynamodb-orm` and of `@monei-js/dynamodb-orm-codemod` gets security
+fixes.
