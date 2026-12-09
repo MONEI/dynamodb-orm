@@ -230,24 +230,29 @@ describe('equivalence/local/run.ts', {timeout: 60_000}, () => {
     expect(pick(byName(rows)[key.split(':')[0]!]!)).toStrictEqual(gap);
   });
 
-  it('runs dynamoose models on the old side without the test flag', () => {
-    const {
-      status,
-      stdout,
-      report: rows
-    } = report({
-      EQUIVALENCE_MODELS: join(FIXTURE, 'old-dynamoose.ts'),
-      EQUIVALENCE_LIB_MODELS: join(FIXTURE, 'lib-notes.ts'),
-      EQUIVALENCE_ALLOW_LIB_OLD_SIDE: ''
-    });
-    expect(status).toBe(0);
-    expect(rows.map((r) => [r.name, r.builtInSteps, r.problems, r.refused])).toStrictEqual([
-      ['notes', 20, [], []]
-    ]);
-    expect(stdout).toContain(
-      '- models: 1; on the old side: 1 dynamoose models, 0 models of this lib\n'
-    );
-  });
+  it.each(['', 'keySet'])(
+    'runs dynamoose models on the old side without the test flag (%s)',
+    (inject) => {
+      const {
+        status,
+        stdout,
+        report: rows
+      } = report({
+        EQUIVALENCE_MODELS: join(FIXTURE, 'old-dynamoose.ts'),
+        EQUIVALENCE_LIB_MODELS: join(FIXTURE, 'lib-notes.ts'),
+        EQUIVALENCE_ALLOW_LIB_OLD_SIDE: '',
+        // A key set modifier must not hide the marker row from the old side.
+        FIXTURE_INJECT: inject
+      });
+      expect(status).toBe(0);
+      expect(rows.map((r) => [r.name, r.builtInSteps, r.problems, r.refused])).toStrictEqual([
+        ['notes', 20, [], []]
+      ]);
+      expect(stdout).toContain(
+        '- models: 1; on the old side: 1 dynamoose models, 0 models of this lib\n'
+      );
+    }
+  );
 
   it('fails on a stored-byte difference in a nested update', () => {
     const {status, report: rows} = report({FIXTURE_INJECT: 'nested'});
@@ -258,6 +263,12 @@ describe('equivalence/local/run.ts', {timeout: 60_000}, () => {
           label: 'item 0 › nestedUpdate meta.color',
           kind: 'nestedUpdate: stored items differ',
           detail: '$[0].meta.M.color.S: "red" vs "red-x"'
+        },
+        // The value a write returns is compared too.
+        {
+          label: 'item 0 › nestedUpdate meta.color',
+          kind: 'nestedUpdate: results differ',
+          detail: '$.meta.color: "red" vs "red-x"'
         }
       ],
       empty: [],
@@ -275,6 +286,11 @@ describe('equivalence/local/run.ts', {timeout: 60_000}, () => {
         detail: '$[0].kind.S: "a" vs "b"'
       },
       {
+        label: 'item 0 › writeBack *',
+        kind: 'writeBack: results differ',
+        detail: '$.kind: "a" vs "b"'
+      },
+      {
         label: 'item 0 › crossWriteBack *',
         kind: 'crossWriteBack: the old side rejects, this lib resolves',
         detail: 'ValidationError'
@@ -283,6 +299,11 @@ describe('equivalence/local/run.ts', {timeout: 60_000}, () => {
         label: 'item 1 › writeBack *',
         kind: 'writeBack: stored items differ',
         detail: '$[0].kind: present on one side only'
+      },
+      {
+        label: 'item 1 › writeBack *',
+        kind: 'writeBack: results differ',
+        detail: '$.kind: present on one side only'
       },
       {
         label: 'item 1 › crossWriteBack *',
@@ -366,14 +387,35 @@ describe('equivalence/local/run.ts', {timeout: 60_000}, () => {
     expect(status).toBe(1);
     const docs = byName(rows).docs!;
     expect([docs.problems, docs.consumer, docs.uncompared]).toStrictEqual([
-      [0, 1].map((i) => ({
-        label: `item ${i} › rename[0] *`,
-        kind: 'rename: stored items differ',
-        detail: '$[0].title.S: "renamed" vs "renamed-x"'
-      })),
+      [0, 1].flatMap((i) => [
+        {
+          label: `item ${i} › rename[0] *`,
+          kind: 'rename: stored items differ',
+          detail: '$[0].title.S: "renamed" vs "renamed-x"'
+        },
+        {
+          label: `item ${i} › rename[0] *`,
+          kind: 'rename: results differ',
+          detail: '$.title: "renamed" vs "renamed-x"'
+        }
+      ]),
       // A write both sides accept is compared, equal or not.
       {rename: {ran: 2, compared: 2, matched: 0}},
       []
+    ]);
+  });
+
+  it('fails on a consumer step whose return value differs while the stored items are equal', () => {
+    const {status, report: rows} = report({FIXTURE_INJECT: 'consumerResult'});
+    expect(status).toBe(1);
+    const docs = byName(rows).docs!;
+    expect([docs.problems, docs.consumer]).toStrictEqual([
+      [0, 1].map((i) => ({
+        label: `item ${i} › rename[0] *`,
+        kind: 'rename: results differ',
+        detail: '$: Object vs undefined'
+      })),
+      {rename: {ran: 2, compared: 2, matched: 0}}
     ]);
   });
 

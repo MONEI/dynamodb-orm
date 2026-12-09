@@ -17,7 +17,8 @@ All notable changes to `@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm-code
   models only on the old side; `EQUIVALENCE_ALLOW_LIB_OLD_SIDE=1` lets tests put models of this lib there. It fails
   a pair whose table DynamoDB Local already holds; `EQUIVALENCE_DROP_LOCAL_TABLES=1` drops that table first. The
   key of a refused write in `EQUIVALENCE_REASONS` names the error of each side (`<old>/<new>`), and
-  `<model>:<step>:uncompared` excuses a consumer step that compares no write.
+  `<model>:<step>:uncompared` excuses a consumer step that compares no write. A write both sides accept must
+  store equal items and return equal values.
 
 ## codemod 0.1.1
 

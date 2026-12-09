@@ -46,6 +46,14 @@ export const isDynamooseModel = (v: any): boolean =>
 
 const plain = (item: unknown) => (item === undefined ? undefined : ({...(item as object)} as Item));
 
+/** A write's return value with a dynamoose item's prototype dropped, so equal attributes compare equal. */
+function resultOf(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(resultOf);
+  if (v === null || typeof v !== 'object') return v;
+  if (v instanceof Date || v instanceof Set || v instanceof Uint8Array) return v;
+  return {...v};
+}
+
 function storedItemOf(item: unknown): Item {
   if (item === undefined) throw new Error('no stored item to write back');
   return item as Item;
@@ -335,7 +343,8 @@ export async function runPair(
             ? {N: String(Math.floor(Math.random() * 1e15))}
             : t === 'B'
               ? {B: Buffer.from(randomUUID())}
-              : {S: `equivalence-marker-${randomUUID()}`}
+              : // Digits only: a key transform (trim, upper or lower case) leaves it as it is.
+                {S: String(Math.floor(Math.random() * 1e15))}
         ];
       })
     );
@@ -386,11 +395,17 @@ export async function runPair(
         if (d) reportProblem(label, w.step, 'stored items differ after both sides reject', d);
         return stored;
       }
+      // Services read what a write returns, so both sides must return equal values too.
+      const [o, n] = [outcomes.old, outcomes.new].map((x) =>
+        x.outcome === 'resolve' ? resultOf(x.value) : undefined
+      );
+      const r = difference(o, n);
       if (consumer) {
         result.consumer[consumer]!.compared++;
-        if (!d) result.consumer[consumer]!.matched++;
+        if (!d && !r) result.consumer[consumer]!.matched++;
       }
       if (d) reportProblem(label, w.step, 'stored items differ', d);
+      if (r) reportProblem(label, w.step, 'results differ', r);
       return stored;
     };
 
