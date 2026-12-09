@@ -23,6 +23,8 @@ const ACCOUNT = '000000000000';
 const TABLES = ['records', 'big', 'extra', 'resume'].map((t) => `${PROJECT}-${STAGE}-${t}`);
 // Created by a test, after a run that finds it missing.
 const ABSENT = `${PROJECT}-${STAGE}-absent`;
+// Created by the resume-order test, after a run that finds them missing.
+const LATE = ['late', 'slow'].map((t) => `${PROJECT}-${STAGE}-${t}`);
 const client = localClient();
 let sts: Server;
 let stsCalls = 0;
@@ -203,6 +205,7 @@ afterAll(async () => {
   rmSync(TMP, {recursive: true, force: true});
   for (const t of TABLES) await deleteTable(client, t);
   await deleteTable(client, ABSENT).catch(() => {});
+  for (const t of LATE) await deleteTable(client, t).catch(() => {});
   client.destroy();
   sts.close();
 });
@@ -351,6 +354,45 @@ describe('equivalence/local/audit.ts', {timeout: 60_000}, () => {
     expect(readOutput().models.map((m: any) => [m.model, m.rows, m.segments])).toStrictEqual([
       ['absent', 1, {done: 1, total: 1}],
       ['big', 4, {done: 1, total: 1}]
+    ]);
+  });
+
+  it('keeps the saved segments of a later model when a resumed audit stops before it', async () => {
+    expect((await audit('audit-order.ts')).status).toBe(1);
+    for (const TableName of LATE)
+      await createTable(client, {
+        TableName,
+        BillingMode: 'PAY_PER_REQUEST',
+        KeySchema: [{AttributeName: 'id', KeyType: 'HASH'}],
+        AttributeDefinitions: [{AttributeName: 'id', AttributeType: 'S'}]
+      });
+    await put('late', [{id: {S: 'SECRET-l1'}}]);
+    await put(
+      'slow',
+      Array.from({length: 40}, (_, n) => ({id: {S: `SECRET-s${n}`}, n: {N: String(n)}}))
+    );
+    const env = {EQUIVALENCE_AUDIT_SEGMENT_BYTES: '64'};
+    // One read unit per second keeps the run on the slow table, before it reaches big.
+    const stopped = start('equivalence/local/audit.ts', [], {
+      ...env,
+      EQUIVALENCE_LIB_MODELS: join(FIXTURE, 'audit-order.ts'),
+      EQUIVALENCE_AUDIT_RCU: '1'
+    });
+    stopped.child.stdout!.on('data', () => {
+      if (/late: segment \d+ of \d+ done/.test(stopped.output)) stopped.child.kill('SIGKILL');
+    });
+    await finished(stopped);
+    expect(stopped.output).not.toMatch(/^big: /m);
+    const killed = readOutput();
+    expect(killed.progress.map((p: any) => p.model)).toContain('big');
+
+    const resumed = await audit('audit-order.ts', env);
+    expect(`${resumed.status} ${resumed.output}`).toBe(`0 ${resumed.output}`);
+    expect(resumed.output).not.toMatch(/big: segment/);
+    expect(readOutput().models.map((m: any) => [m.model, m.rows])).toStrictEqual([
+      ['late', 1],
+      ['slow', 40],
+      ['big', 4]
     ]);
   });
 

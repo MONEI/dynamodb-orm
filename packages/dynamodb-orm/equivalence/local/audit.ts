@@ -488,7 +488,17 @@ try {
     return auditor.finish();
   };
 
-  const entries: Entry[] = [];
+  // Every model's saved segments are in the list from the start, so a save keeps them all.
+  const entries: Entry[] = models.map((M) => {
+    const kept = previous.find(
+      (p) =>
+        p.model === M.name &&
+        p.table === M.tableName &&
+        Array.isArray(p.segments) &&
+        p.segments.length > 0
+    );
+    return {model: M.name, table: M.tableName, segments: kept?.segments};
+  });
   /** Scans the segments still to scan, a few at once; after a failed segment it starts no other. */
   const scanTable = async (M: any, entry: Entry & {segments: Array<Tally | null>}) => {
     const total = entry.segments.length;
@@ -511,16 +521,8 @@ try {
     if (failure) throw failure.error;
   };
 
-  for (const M of models) {
-    const kept = previous.find(
-      (p) =>
-        p.model === M.name &&
-        p.table === M.tableName &&
-        Array.isArray(p.segments) &&
-        p.segments.length > 0
-    );
-    const entry: Entry = {model: M.name, table: M.tableName, segments: kept?.segments};
-    entries.push(entry);
+  for (const [i, M] of models.entries()) {
+    const entry = entries[i]!;
     try {
       if (def(unwrap(M.schema))?.type !== 'object') throw new TypeError('not a Zod object schema');
       const {Table} = await send(new DescribeTableCommand({TableName: entry.table}));
