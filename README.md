@@ -23,7 +23,7 @@ updates, conditions and queries are typed from it. It reads and writes tables th
   <img alt="Bar chart, calls per second on a 60-attribute schema, higher is better. Create: dynamodb-orm 23,300, hand-written AWS SDK 20,100, dynamoose 256. Get: dynamodb-orm 107,000, hand-written AWS SDK 84,300, dynamoose 281. Update: dynamodb-orm 69,400, hand-written AWS SDK 66,800, dynamoose 78.8. Query of 100 items: dynamodb-orm 1,070, hand-written AWS SDK 836, dynamoose 3.76." src="docs/assets/benchmark-order-light.svg" width="800">
 </picture>
 
-| entry point                      | what it is                                                                                                           |
+| package / entry point            | what it is                                                                                                           |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `@monei-js/dynamodb-orm`         | the library                                                                                                          |
 | `@monei-js/dynamodb-orm/zod`     | the Zod 4 adapter: field metadata and `extendZod()`                                                                  |
@@ -151,10 +151,10 @@ npx @monei-js/dynamodb-orm-codemod tsconfig.json --dry-run   # lists the files i
 npx @monei-js/dynamodb-orm-codemod tsconfig.json
 ```
 
-Then convert each TODO by hand, check the [Date storage](docs/migration-from-dynamoose.md#the-date-storage-trap) of every model that
-reads an existing table, and run your type check and tests. The
-[migration guide](docs/migration-from-dynamoose.md) lists every changed API and
-[the codemod's options](docs/migration-from-dynamoose.md#the-codemod).
+Then convert each TODO by hand, check the
+[Date storage](docs/migration-from-dynamoose.md#the-date-storage-trap) of every model that reads an existing
+table, and run your type check and tests. The [migration guide](docs/migration-from-dynamoose.md) lists every
+changed API and [the codemod's options](docs/migration-from-dynamoose.md#the-codemod).
 
 ## The Zod adapter
 

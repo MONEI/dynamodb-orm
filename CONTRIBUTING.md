@@ -15,8 +15,9 @@ The repository is a pnpm workspace with two packages:
 
 - `packages/dynamodb-orm`: the library (`@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm/zod`).
 - `packages/codemod`: the codemod (`@monei-js/dynamodb-orm-codemod`, bin `dynamodb-orm-codemod`). Each
-  fixture in `packages/codemod/tests/fixtures` is a project: `input/` is dynamoose code, `output/` the
-  expected result, byte for byte. The formatter skips the fixtures.
+  directory with `input/` and `output/` in `packages/codemod/tests/fixtures` is a fixture project: `input/`
+  is dynamoose code, `output/` the expected result, byte for byte. The fixture projects share the support
+  files `models/`, `lint.oxlintrc.json` and `tsconfig.base.json`. The formatter skips the fixtures.
 
 ## The gate
 

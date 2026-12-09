@@ -49,12 +49,13 @@ same item (see [Updates](#updates)), and a table whose Dates are not in millisec
 ## The codemod
 
 `@monei-js/dynamodb-orm-codemod` rewrites a TypeScript project from dynamoose to dynamodb-orm. It reads the
-project through its `tsconfig.json` and changes every source file of it, not its dependencies.
+project through its `tsconfig.json` and transforms each source file of it. It skips declaration files and
+files in `node_modules`, and writes only the files whose text changed.
 
 ```sh
 npm install --save-dev @monei-js/dynamodb-orm-codemod
-npx dynamodb-orm-codemod tsconfig.json --dry-run   # lists the files it would change
-npx dynamodb-orm-codemod tsconfig.json
+npx @monei-js/dynamodb-orm-codemod tsconfig.json --dry-run   # lists the files it would change
+npx @monei-js/dynamodb-orm-codemod tsconfig.json
 ```
 
 - **What it converts.** `new dynamoose.Schema(def, settings)` becomes a Zod object plus a `<name>Options`
@@ -68,10 +69,14 @@ npx dynamodb-orm-codemod tsconfig.json
   whole, and so does the code that depends on it. Fix each TODO by hand, or change the code and run the
   codemod again. A second run over converted code changes nothing.
 - **Exit code.** 0 when nothing is left to do, 1 when a TODO is left, 2 for a bad command line, 3 when the
-  codemod failed.
-- **Direct SDK imports.** It lists each value import from `@aws-sdk/client-dynamodb`, `@aws-sdk/lib-dynamodb`
-  and `@aws-sdk/util-dynamodb`, with the dynamodb-orm API that usually replaces it. It does not change them,
-  except that it removes a `ConditionalCheckFailedException` import whose uses it all rewrote.
+  codemod failed. A TODO is left when the run finds a shape that it cannot convert, also with `--dry-run`
+  and also when an earlier run marked that shape. The codemod counts shapes, not comments: a
+  `TODO(dynamodb-orm)` comment above code that now converts does not count.
+- **Direct SDK imports.** It lists each named value import (`import {GetItemCommand} from …`) from
+  `@aws-sdk/client-dynamodb`, `@aws-sdk/lib-dynamodb` and `@aws-sdk/util-dynamodb`, with the dynamodb-orm API
+  that usually replaces it. It does not list type-only, namespace, default or side-effect imports,
+  `require()` calls or re-exports. It does not change the imports, except that it removes a
+  `ConditionalCheckFailedException` import whose uses it all rewrote.
 - **Formatting.** It does not format what it writes. Run the project's formatter after it.
 - **dynamoose must resolve.** It reads the project's types, so the project must still resolve `dynamoose`
   when it runs. Remove dynamoose after the run.
@@ -87,7 +92,7 @@ A codebase that wraps dynamoose in its own module (`@acme/db` re-exports dynamoo
 that module as a source and, when the wrapper re-exports dynamodb-orm after the move, as the target:
 
 ```sh
-npx dynamodb-orm-codemod tsconfig.json --source @acme/db --target @acme/db
+npx @monei-js/dynamodb-orm-codemod tsconfig.json --source @acme/db --target @acme/db
 ```
 
 The same run is a function, `migrate({tsconfig, sources, target, zod, dryRun})`. It returns `changed` (each
