@@ -83,21 +83,29 @@ export class Context {
 
   /**
    * Removes a statement with its leading comments. At the file start it also takes the line break after it,
-   * which is the next statement's leading trivia: removals that overlap so become one.
+   * which is the next statement's leading trivia: removals that overlap or touch so become one.
    */
   remove(statement: Node): void {
     let start =
       statement.getFullStart() === 0 ? statement.getStart(true) : statement.getFullStart();
     let end = statement.getEnd();
-    for (const e of this.removals) {
-      if (e.start < end && start < e.end) {
-        start = Math.min(start, e.start);
-        end = Math.max(end, e.end);
-        this.removals.delete(e);
-        this.edits.splice(this.edits.indexOf(e), 1);
+    // A range ends with a line break only once it took the one after it.
+    for (let grew = true; grew;) {
+      grew = false;
+      if (start === 0 && this.full[end] === '\n' && this.full[end - 1] !== '\n') {
+        end++;
+        grew = true;
+      }
+      for (const e of this.removals) {
+        if (e.start < end && start < e.end) {
+          start = Math.min(start, e.start);
+          end = Math.max(end, e.end);
+          this.removals.delete(e);
+          this.edits.splice(this.edits.indexOf(e), 1);
+          grew = true;
+        }
       }
     }
-    if (start === 0 && this.full[end] === '\n') end++;
     const edit: Edit = {start, end, text: () => ''};
     this.removals.add(edit);
     this.edits.push(edit);

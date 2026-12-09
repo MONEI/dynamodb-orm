@@ -723,13 +723,15 @@ export function transformSchemas(ctx: Context): void {
     if (rest.length > 0) site.problems.push('new Schema() takes a definition and settings');
     if (zTaken(created)) site.problems.push(taken);
     const decl = created.getParent();
+    // A declaration in a for statement's head has no statement to put the options after.
+    const statement = Node.isVariableDeclaration(decl) ? decl.getVariableStatement() : undefined;
     if (
       Node.isVariableDeclaration(decl) &&
+      statement &&
       isConstDeclaration(decl) &&
       Node.isIdentifier(decl.getNameNode())
     ) {
       const name = decl.getName();
-      const statement = decl.getVariableStatementOrThrow();
       const options = [
         name.endsWith('Schema') && name.length > 6 ? `${name.slice(0, -6)}Options` : '',
         `${name}Options`
@@ -747,6 +749,10 @@ export function transformSchemas(ctx: Context): void {
         statement,
         ...(typeName && {typeName})
       };
+    } else if (Node.isVariableDeclaration(decl) && !statement) {
+      site.problems.push(
+        'a schema declared in a for statement does not convert: declare it in a const statement'
+      );
     } else if (!site.inline) {
       site.problems.push(
         'only a schema assigned to a const, or passed straight to model(), converts'

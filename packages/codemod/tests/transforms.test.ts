@@ -20,7 +20,9 @@ const runs = {
 } as const;
 
 const SAVE =
-  "save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) or await M.<method>(...) typed as M's item, of the same function, with M a const or an import, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read";
+  'save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M a const or an import, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read';
+const DELETE =
+  'delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…) or read with M.get, query, scan or batchGet, with one model M, a const or an import, is converted, to M.delete(x)';
 const CALLBACK = (name: string) =>
   `methods.set('${name}'): the last parameter is a callback, which dynamoose passes when the caller gives none and a dynamodb-orm method never gets: return a Promise instead, then run again`;
 const BATCH = (name: string) =>
@@ -250,6 +252,42 @@ describe('unknown shapes', () => {
     expect(
       lines.filter((l) => l.includes('unknown.ts:8 unknown dynamoose use: dynamoose.logger'))
     ).toHaveLength(1);
+  });
+});
+
+// Each shape here was rewritten to another model's table, or stopped the whole run, before it got a TODO.
+describe('shapes that prove no table', () => {
+  it('get a TODO each, and the run completes', async () => {
+    const first = await migrate({tsconfig: tsconfig('unproven', 'input'), dryRun: true});
+    expect(byName(first.changed)).toEqual(expected('unproven'));
+    expect(
+      first.todos.map((t) => [t.file.slice(t.file.lastIndexOf('/') + 1), t.line, t.message])
+    ).toEqual([
+      // A schema in a for statement's head: the run threw, and saved nothing.
+      [
+        'schema-loop.ts',
+        4,
+        'new Schema(): a schema declared in a for statement does not convert: declare it in a const statement'
+      ],
+      // A write the codemod does not trace: destructuring, a shorthand property, a loop head, a compound
+      // assignment, a write in another function.
+      ['tables.ts', 11, DELETE],
+      ['tables.ts', 17, DELETE],
+      ['tables.ts', 23, DELETE],
+      ['tables.ts', 29, DELETE],
+      ['tables.ts', 37, DELETE],
+      ['tables.ts', 47, DELETE],
+      // Two models with the same name, the inner one shadowing the outer one.
+      ['tables.ts', 57, DELETE],
+      // A pattern default of another model.
+      ['tables.ts', 62, DELETE],
+      // A helper's read typed as the model's item.
+      ['tables.ts', 72, SAVE],
+      ['tables.ts', 74, SAVE],
+      ['tables.ts', 76, DELETE]
+    ]);
+    const second = await migrate({tsconfig: tsconfig('unproven', 'output'), dryRun: true});
+    expect(second.changed).toEqual([]);
   });
 });
 

@@ -1,5 +1,7 @@
 import {
   type ArrowFunction,
+  type BinaryExpression,
+  type BindingElement,
   type CallExpression,
   type FunctionExpression,
   type NewExpression,
@@ -85,7 +87,12 @@ const KEPT = new Set([
 const READS = new Set(['get', 'query', 'scan', 'batchGet']);
 // A model's own read helper wrapping get: `findGet`, `strictGet`.
 const isRead = (name: string) => READS.has(name) || /^[a-z]\w*Get$/.test(name);
+/** A read by the model itself, which proves the table its items come from; a helper's read does not. */
+const isModelRead = (name: string) => READS.has(name);
 const ITEM_FILE = /[\\/]dist[\\/]Item\.d\.ts$/;
+/** The items `assignedModel` proves the model of, as the TODO messages name them. */
+const PROVEN =
+  'an item that its declaration and each plain x = … of the same function make with new M(…) or read with M.get, query, scan or batchGet, with one model M, a const or an import';
 
 /** Rewrites dynamoose model and item members, and marks the ones without an equivalent. */
 export function transformModels(ctx: Context): void {
@@ -174,7 +181,7 @@ export function transformModels(ctx: Context): void {
       else
         ctx.todo(
           call,
-          'withDefaults(): only x.withDefaults() on an item every assignment of x makes or reads with one model M, a const or an import, is converted, to M.withDefaults(x)'
+          `withDefaults(): only x.withDefaults() on ${PROVEN}, is converted, to M.withDefaults(x)`
         );
     } else if (name === 'conformToSchema' && call) fromStored(ctx, call, receiver);
     else if (
@@ -264,38 +271,140 @@ function dropCheckedImports(ctx: Context, checks: Node[]): void {
 }
 
 /**
- * The model of an item: its origin, or for a variable, the one model every value assigned to it (its initializer
- * and each `x = …`) makes or reads.
+ * The model an item proves it belongs to, for a rewrite that names that model: `new M(…)`, a read by `M.get`,
+ * `query`, `scan` or `batchGet`, or for a variable, the one model (the same binding) of every value it can hold:
+ * its initializer, the defaults of the pattern that binds it, and each plain `x = …` in its own function. Any other
+ * write (destructuring, a loop head, a compound assignment, a write in another function) and a helper's read
+ * prove nothing: a wrong guess writes to another table.
  */
 function assignedModel(node: Node): Node | undefined {
   const n = unwrap(node);
-  const direct = originOf(n);
-  if (direct) return direct.model;
-  if (!Node.isIdentifier(n)) return undefined;
+  if (Node.isNewExpression(n)) return newOrigin(n)?.model;
+  if (!Node.isIdentifier(n)) return readOrigin(n, isModelRead)?.model;
   const symbol = n.getSymbol();
   const decl = symbol?.getValueDeclaration();
-  if (!Node.isVariableDeclaration(decl) || !Node.isIdentifier(decl.getNameNode())) return undefined;
-  const values: Node[] = [];
-  const init = decl.getInitializer();
-  if (init) values.push(init);
-  for (const id of n.getSourceFile().getDescendantsOfKind(SyntaxKind.Identifier)) {
-    const parent = id.getParent();
-    if (
-      id.getSymbol() === symbol &&
-      Node.isBinaryExpression(parent) &&
-      parent.getLeft() === id &&
-      parent.getOperatorToken().getKind() === SyntaxKind.EqualsToken
-    )
-      values.push(parent.getRight());
-  }
-  const origins = values.map((v) => {
-    const u = unwrap(v);
-    return Node.isNewExpression(u) ? newOrigin(u) : readOrigin(u);
-  });
-  const [first] = origins;
-  if (!first || origins.some((o) => !o || o.model.getText() !== first.model.getText()))
+  if (!symbol || (!Node.isVariableDeclaration(decl) && !Node.isBindingElement(decl)))
     return undefined;
-  return first.model;
+  const values = getBoundValues(decl);
+  if (!values) return undefined;
+  for (const id of n.getSourceFile().getDescendantsOfKind(SyntaxKind.Identifier)) {
+    if (id === decl.getNameNode() || getValueSymbol(id) !== symbol.compilerSymbol) continue;
+    const write = findWrite(id);
+    if (write === undefined) continue;
+    if (write === false || functionOf(write) !== functionOf(decl)) return undefined;
+    values.push(write.getRight());
+  }
+  const models = values.map((v) => {
+    const u = unwrap(v);
+    return (Node.isNewExpression(u) ? newOrigin(u) : readOrigin(u, isModelRead))?.model;
+  });
+  const [first] = models;
+  if (!first || models.some((m) => !m || !isSameModel(m, first))) return undefined;
+  return first;
+}
+
+/**
+ * The values a variable or a destructured binding holds where it is declared: the initializer (the iterable of a
+ * `for…of`) and each default of the pattern. `undefined` for a parameter or a `for…in` key.
+ */
+function getBoundValues(decl: VariableDeclaration | BindingElement): Node[] | undefined {
+  const values: Node[] = [];
+  let at: Node | undefined = decl;
+  while (Node.isBindingElement(at)) {
+    const fallback = at.getInitializer();
+    if (fallback) values.push(fallback);
+    at = at.getParent()?.getParent();
+  }
+  if (!Node.isVariableDeclaration(at)) return undefined;
+  const head = at.getParent()?.getParent();
+  if (Node.isForInStatement(head)) return undefined;
+  const value = Node.isForOfStatement(head) ? head.getExpression() : at.getInitializer();
+  if (value) values.push(value);
+  return values;
+}
+
+/** The symbol an identifier refers to as a value: a shorthand property (`{x}`) refers to the variable, not the key. */
+function getValueSymbol(id: Node): ts.Symbol | undefined {
+  const parent = id.getParent();
+  const checker = id.getProject().getTypeChecker();
+  return Node.isShorthandPropertyAssignment(parent) && parent.getNameNode() === id
+    ? checker.getShorthandAssignmentValueSymbol(parent)?.compilerSymbol
+    : id.getSymbol()?.compilerSymbol;
+}
+
+/**
+ * How `id` is written: the plain `id = …` assignment, `false` for any other write (a destructuring target, a loop
+ * head, a compound assignment, `++`, another declaration), `undefined` for a read.
+ */
+function findWrite(id: Node): BinaryExpression | false | undefined {
+  let nested = false;
+  for (let n = id, parent = n.getParent(); parent; n = parent, parent = n.getParent()) {
+    if (
+      Node.isParenthesizedExpression(parent) ||
+      Node.isNonNullExpression(parent) ||
+      Node.isAsExpression(parent) ||
+      Node.isSatisfiesExpression(parent) ||
+      Node.isTypeAssertion(parent)
+    )
+      continue;
+    // An element of a literal is a target only when the literal is.
+    if (
+      Node.isArrayLiteralExpression(parent) ||
+      Node.isObjectLiteralExpression(parent) ||
+      Node.isSpreadElement(parent) ||
+      Node.isSpreadAssignment(parent) ||
+      Node.isShorthandPropertyAssignment(parent) ||
+      (Node.isPropertyAssignment(parent) && parent.getInitializer() === n)
+    ) {
+      nested = true;
+      continue;
+    }
+    if (Node.isBinaryExpression(parent) && parent.getLeft() === n) {
+      const op = parent.getOperatorToken().getKind();
+      if (op < SyntaxKind.FirstAssignment || op > SyntaxKind.LastAssignment) return undefined;
+      // `[x = d] = …` and `{k: x = d} = …`: a default of a destructuring target.
+      const inLiteral = (p: Node | undefined) =>
+        Node.isArrayLiteralExpression(p) || Node.isPropertyAssignment(p);
+      return op === SyntaxKind.EqualsToken && n === id && !nested && !inLiteral(parent.getParent())
+        ? parent
+        : false;
+    }
+    if (
+      (Node.isForOfStatement(parent) || Node.isForInStatement(parent)) &&
+      parent.getInitializer() === n
+    )
+      return false;
+    if (
+      (Node.isPrefixUnaryExpression(parent) || Node.isPostfixUnaryExpression(parent)) &&
+      (parent.getOperatorToken() === SyntaxKind.PlusPlusToken ||
+        parent.getOperatorToken() === SyntaxKind.MinusMinusToken)
+    )
+      return false;
+    if (
+      (Node.isVariableDeclaration(parent) || Node.isBindingElement(parent)) &&
+      parent.getNameNode() === n
+    )
+      return false;
+    return undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Two model references name the same binding: the same symbol, and for `a.M`, the same `a` too. Equal text is no
+ * proof: an inner `const M` can shadow an outer one.
+ */
+function isSameModel(a: Node, b: Node): boolean {
+  if (Node.isPropertyAccessExpression(a) || Node.isPropertyAccessExpression(b)) {
+    return (
+      Node.isPropertyAccessExpression(a) &&
+      Node.isPropertyAccessExpression(b) &&
+      isSameModel(a.getNameNode(), b.getNameNode()) &&
+      isSameModel(a.getExpression(), b.getExpression())
+    );
+  }
+  const symbol = a.getSymbol();
+  return symbol !== undefined && symbol === b.getSymbol();
 }
 
 /**
@@ -537,7 +646,7 @@ function save(
   if (!origin || !isStableReference(origin.model, call)) {
     ctx.todo(
       call,
-      "save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) or await M.<method>(...) typed as M's item, of the same function, with M a const or an import, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read"
+      'save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M a const or an import, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read'
     );
     return;
   }
@@ -573,10 +682,7 @@ function itemDelete(
     !isStableReference(model, call) ||
     (optional && (!pa.hasQuestionDotToken() || !isRepeatable(receiver) || continuesChain(call)))
   ) {
-    ctx.todo(
-      call,
-      'delete(): only x.delete() on an item every assignment of x makes or reads with one model M, a const or an import, is converted, to M.delete(x)'
-    );
+    ctx.todo(call, `delete(): only x.delete() on ${PROVEN}, is converted, to M.delete(x)`);
     return;
   }
   const remove = () => `${model.getText()}.delete(${ctx.text(receiver)})`;
@@ -590,7 +696,7 @@ interface Origin {
 
 /**
  * The model `x.save()` writes to, only where nothing else can reach `x`: `new M(…)`, or a const of the same
- * function set to `new M(…)`, `await M.get(…)` or `await M.<method>(…)` typed as `M`'s item, without destructuring. Every other item
+ * function set to `new M(…)` or `await M.get(…)`, without destructuring. Every other item
  * gets a TODO: tracing an item through destructuring, branches, loops and callbacks kept finding items of
  * another model, and a wrong guess writes to the wrong table.
  */
@@ -613,32 +719,10 @@ function saveOrigin(item: Node, call: Node): Origin | undefined {
   const callee = Node.isCallExpression(read) ? read.getExpression() : undefined;
   if (!Node.isPropertyAccessExpression(callee)) return undefined;
   const model = callee.getExpression();
-  if (!isModel(model) || !isPlainReference(model)) return undefined;
-  // Another member's name says nothing of the table its item comes from: only its type does. A `<x>Get`
-  // helper's (`safeGet`) item may carry more fields than the model's: its type must be one of the model's items.
-  const name = callee.getName();
-  return name === 'get' ||
-    readsItemOf(model, value) ||
-    (/^[a-z]\w*Get$/.test(name) && readsItemOf(model, value, true))
+  // A helper (`safeGet`, a method) typed as the model's item may still read another table.
+  return callee.getName() === 'get' && isModel(model) && isPlainReference(model)
     ? {model, read: true}
     : undefined;
-}
-
-/**
- * The awaited value is, but for `undefined` and `null`, the item type of `model`: the type its `get` resolves to
- * (`assignable`: a type assignable to it, an item with more fields).
- */
-function readsItemOf(model: Node, value: Node, assignable = false): boolean {
-  const get = model.getType().getProperty('get');
-  const signature = get?.getTypeAtLocation(model).getCallSignatures()[0];
-  if (!signature) return false;
-  const checker = model.getProject().getTypeChecker().compilerObject;
-  const awaited = checker.getAwaitedType(signature.getReturnType().compilerType);
-  const item = awaited && checker.getNonNullableType(awaited);
-  if (!item || item.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return false;
-  const own = value.getType().getNonNullableType().compilerType;
-  if (own.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return false;
-  return own === awaited || (assignable && checker.isTypeAssignableTo(own, item));
 }
 
 function newOrigin(node: NewExpression): Origin | undefined {
@@ -689,14 +773,15 @@ function originOf(node: Node): Origin | undefined {
 }
 
 /**
- * The model of a `get`/`query`/`scan`/`batchGet`/`<x>Get` call chain, read through dynamoose's query members
- * (`eq()`, `exec()`, `all()`…) and indexing. Any other member, such as `then()`, may return another value.
+ * The model of a call chain whose read `reads` accepts (by default `get`/`query`/`scan`/`batchGet`/`<x>Get`),
+ * read through dynamoose's query members (`eq()`, `exec()`, `all()`…) and indexing. Any other member, such as
+ * `then()`, may return another value.
  */
-function readOrigin(node: Node): Origin | undefined {
+function readOrigin(node: Node, reads = isRead): Origin | undefined {
   for (let n: Node | undefined = unwrap(node); n;) {
     if (Node.isPropertyAccessExpression(n)) {
       const receiver = n.getExpression();
-      if (isRead(n.getName()) && isModel(receiver))
+      if (reads(n.getName()) && isModel(receiver))
         return isPlainReference(receiver) ? {model: receiver, read: true} : undefined;
       if (!KEPT.has(n.getName())) return undefined;
       n = unwrap(receiver);
@@ -704,16 +789,16 @@ function readOrigin(node: Node): Origin | undefined {
       n = unwrap(n.getExpression());
     } else if (Node.isConditionalExpression(n)) {
       // `cond ? await M.get(k) : undefined`
-      return either(n.getWhenTrue(), n.getWhenFalse());
+      return either(n.getWhenTrue(), n.getWhenFalse(), reads);
     } else if (Node.isBinaryExpression(n) && n.getOperatorToken().getText() === '&&') {
       // `cond && (await M.get(k))`: the left side is the guard, the item comes from the right.
-      return readOrigin(n.getRight());
+      return readOrigin(n.getRight(), reads);
     } else if (
       Node.isBinaryExpression(n) &&
       ['??', '||'].includes(n.getOperatorToken().getText())
     ) {
       // `(await M.get(a)) ?? (await M.get(b))`
-      return either(n.getLeft(), n.getRight());
+      return either(n.getLeft(), n.getRight(), reads);
     } else return undefined;
   }
   return undefined;
@@ -724,10 +809,10 @@ function readOrigin(node: Node): Origin | undefined {
  * `undefined` or `null`. A read of another model, or any other value, has no origin: `save()` would write it to
  * the wrong table.
  */
-function either(a: Node, b: Node): Origin | undefined {
-  const [x, y] = [a, b].map((n) => (isNothing(unwrap(n)) ? null : readOrigin(n)));
+function either(a: Node, b: Node, reads: (name: string) => boolean): Origin | undefined {
+  const [x, y] = [a, b].map((n) => (isNothing(unwrap(n)) ? null : readOrigin(n, reads)));
   if (x === undefined || y === undefined) return undefined;
-  if (x && y) return x.model.getText() === y.model.getText() ? x : undefined;
+  if (x && y) return isSameModel(x.model, y.model) ? x : undefined;
   return x ?? y ?? undefined;
 }
 
