@@ -235,10 +235,10 @@ function testShapes(ctx: Context, handled: Set<Node>): void {
       const m = target.getExpression();
       if (isModel(m) && isPlainReference(m)) {
         handled.add(target);
-        if ((member === 'save' || member === 'withDefaults') && isUnconvertedModel(ctx, m)) {
+        if ((member === 'save' || member === 'withDefaults') && !isProvenModel(ctx, m)) {
           ctx.todo(
             call,
-            `spyOn(M.prototype, '${member}'): ${m.getText()} stays a dynamoose model, as this run does not convert its model() call`
+            `spyOn(M.prototype, '${member}'): only a model that is an import, or a const set to one or to a dynamoose model(…) call this run converts, and not changed in this file, is converted, to spyOn(M, '${member === 'save' ? 'create' : member}')`
           );
           continue;
         }
@@ -503,23 +503,6 @@ function getModelDeclaration(ref: Node): Node | undefined {
   const name = Node.isPropertyAccessExpression(ref) ? ref.getNameNode() : ref;
   const symbol = Node.isIdentifier(name) ? name.getSymbol() : undefined;
   return (symbol?.isAlias() ? symbol.getAliasedSymbol() : symbol)?.getDeclarations()[0];
-}
-
-/**
- * A model that a variable of this file, or a chain of them, sets to a dynamoose `model(…)` call this run does not
- * convert.
- */
-function isUnconvertedModel(ctx: Context, model: Node): boolean {
-  const seen = new Set<Node>();
-  for (let ref = strip(model); Node.isIdentifier(ref);) {
-    const decl = ref.getSymbol()?.getDeclarations()[0];
-    const init = Node.isVariableDeclaration(decl) ? decl.getInitializer() : undefined;
-    if (!init || seen.has(decl!)) return false;
-    seen.add(decl!);
-    ref = strip(init);
-    if (isModelCall(ref)) return !ctx.convertedModels.has(ref.compilerNode);
-  }
-  return false;
 }
 
 /** A call of dynamoose's `model`, as `dynamoose.model(…)` or an imported `model(…)`. */

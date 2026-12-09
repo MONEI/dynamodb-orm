@@ -142,3 +142,14 @@ export async function shadowedAtCall(data: Data) {
     return M;
   }
 }
+
+// A function's result proves no table, so its prototype spy and its item's save() both stay.
+declare function getModel(name: string): typeof OrderModel;
+const Factory = getModel('Orders');
+
+export async function factorySpy(data: Data) {
+  // TODO(dynamodb-orm): spyOn(M.prototype, 'save'): only a model that is an import, or a const set to one or to a dynamoose model(…) call this run converts, and not changed in this file, is converted, to spyOn(M, 'create')
+  vi.spyOn(Factory.prototype, 'save');
+  // TODO(dynamodb-orm): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
+  await new Factory(data).save();
+}

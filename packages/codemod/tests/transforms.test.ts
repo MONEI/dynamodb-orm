@@ -318,6 +318,11 @@ describe('shapes that prove no table', () => {
         116,
         "spyOn(…, 'save'): the model is not a const or an import, or another binding has its name here: spy on M.create"
       ],
+      // A prototype spy on a function's result.
+      [
+        126,
+        "spyOn(M.prototype, 'save'): only a model that is an import, or a const set to one or to a dynamoose model(…) call this run converts, and not changed in this file, is converted, to spyOn(M, 'create')"
+      ],
       // A write the codemod does not trace: destructuring, a shorthand property, a loop head, a pattern default, a
       // second var declaration, a compound assignment, a write in another function.
       [13, DELETE],
@@ -340,7 +345,9 @@ describe('shapes that prove no table', () => {
       [106, DELETE],
       [113, DELETE],
       [114, SAVE],
-      [115, DEFAULTS]
+      [115, DEFAULTS],
+      // The save() of an item of a function's result.
+      [127, SAVE]
     ]
   };
   let first: Awaited<ReturnType<typeof migrate>>;
@@ -384,7 +391,7 @@ describe.each([
       [19, SPY],
       [
         20,
-        "spyOn(M.prototype, 'withDefaults'): Cat stays a dynamoose model, as this run does not convert its model() call"
+        "spyOn(M.prototype, 'withDefaults'): only a model that is an import, or a const set to one or to a dynamoose model(…) call this run converts, and not changed in this file, is converted, to spyOn(M, 'withDefaults')"
       ],
       [16, DEFAULTS],
       [17, DELETE],

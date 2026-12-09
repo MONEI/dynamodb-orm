@@ -117,3 +117,12 @@ export async function shadowedAtCall(data: Data) {
     return M;
   }
 }
+
+// A function's result proves no table, so its prototype spy and its item's save() both stay.
+declare function getModel(name: string): typeof OrderModel;
+const Factory = getModel('Orders');
+
+export async function factorySpy(data: Data) {
+  vi.spyOn(Factory.prototype, 'save');
+  await new Factory(data).save();
+}

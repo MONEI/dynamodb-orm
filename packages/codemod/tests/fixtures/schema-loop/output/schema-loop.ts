@@ -24,7 +24,7 @@ export async function unconverted() {
     await c.save();
     // TODO(dynamodb-orm): spyOn(x, 'save'): only a spy on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, is converted, to spyOn(M, 'create')
     vi.spyOn(c, 'save');
-    // TODO(dynamodb-orm): spyOn(M.prototype, 'withDefaults'): Cat stays a dynamoose model, as this run does not convert its model() call
+    // TODO(dynamodb-orm): spyOn(M.prototype, 'withDefaults'): only a model that is an import, or a const set to one or to a dynamoose model(…) call this run converts, and not changed in this file, is converted, to spyOn(M, 'withDefaults')
     vi.spyOn(Cat.prototype, 'withDefaults');
     break;
   }
