@@ -150,7 +150,8 @@ describe('a consumer without Zod', () => {
 
 describe('release manifests', () => {
   const read = (p: string) => JSON.parse(readFileSync(join(root, p), 'utf8'));
-  const published = [read('packages/dynamodb-orm/package.json')];
+  const packageDirs = ['packages/dynamodb-orm', 'packages/codemod'];
+  const published = packageDirs.map((dir) => read(`${dir}/package.json`));
 
   it('keeps the root manifest private and differently named', () => {
     const rootPkg = read('package.json');
@@ -168,8 +169,10 @@ describe('release manifests', () => {
   });
 
   // npm packs a LICENSE from the package directory only, never the repository root's.
-  it('gives the package a copy of the root LICENSE', () => {
+  it('gives each package a copy of the root LICENSE', () => {
     const license = readFileSync(join(root, 'LICENSE'), 'utf8');
-    expect(readFileSync(join(root, 'packages/dynamodb-orm/LICENSE'), 'utf8')).toBe(license);
+    for (const dir of packageDirs) {
+      expect(readFileSync(join(root, dir, 'LICENSE'), 'utf8'), dir).toBe(license);
+    }
   });
 });

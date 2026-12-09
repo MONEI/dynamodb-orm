@@ -11,8 +11,12 @@ You need Node 24 or later, pnpm (the version in the root `package.json` `package
 pnpm install
 ```
 
-The repository is a pnpm workspace with one package: `packages/dynamodb-orm`, the library
-(`@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm/zod`).
+The repository is a pnpm workspace with two packages:
+
+- `packages/dynamodb-orm`: the library (`@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm/zod`).
+- `packages/codemod`: the codemod (`@monei-js/dynamodb-orm-codemod`, bin `dynamodb-orm-codemod`). Each
+  fixture in `packages/codemod/tests/fixtures` is a project: `input/` is dynamoose code, `output/` the
+  expected result, byte for byte. The formatter skips the fixtures.
 
 ## The gate
 
@@ -28,7 +32,7 @@ pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm check:package
 - `pnpm typecheck` runs `tsc --noEmit` in each package.
 - `pnpm test` runs the unit and type tests, the snippet gate (every `ts` block in `README.md` and the
   migration guide compiles) and the packed-tarball test. Tests cannot reach the network.
-- `pnpm check:package` builds the package and runs publint and attw.
+- `pnpm check:package` builds the packages and runs publint and attw.
 
 ## Integration tests and DynamoDB Local
 
@@ -95,5 +99,8 @@ BASELINE=<base checkout>/packages/dynamodb-orm pnpm bench --gate
 
 ## Releases
 
-A maintainer sets the package's `version` and its `CHANGELOG.md` entry, then pushes a tag `v<version>`
-(for example `v0.1.0`). `.github/workflows/release.yml` publishes the package to npm with provenance.
+A maintainer sets the package's `version` and its `CHANGELOG.md` entry, then pushes its tag.
+`.github/workflows/release.yml` publishes the package to npm with provenance.
+
+- `v<version>` (for example `v0.1.0`) publishes `@monei-js/dynamodb-orm`.
+- `codemod-v<version>` (for example `codemod-v0.1.1`) publishes `@monei-js/dynamodb-orm-codemod`.

@@ -1,6 +1,17 @@
 # Changelog
 
-All notable changes to `@monei-js/dynamodb-orm` are recorded here.
+All notable changes to `@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm-codemod` are recorded here.
+
+## codemod 0.1.1
+
+The first release of `@monei-js/dynamodb-orm-codemod` (bin `dynamodb-orm-codemod`).
+
+- Rewrites a TypeScript project from dynamoose to dynamodb-orm: schemas to Zod plus model options, models,
+  imports, conditions, transactions, the client calls, `save()`, `toJSON()`, `methods.set` and the deep type
+  imports.
+- Marks each shape it cannot convert with a `TODO(dynamodb-orm)` comment, and exits 1 when one is left.
+- Lists the direct DynamoDB SDK imports with the API that replaces each.
+- `--dry-run`, `--source`, `--target` and `--zod`; `migrate()` runs the same from a script.
 
 ## 0.1.0
 

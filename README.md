@@ -141,10 +141,19 @@ and the keys and indexes come from the model options.
 
 ## Migrate from dynamoose to TypeScript and Zod
 
-Convert each dynamoose `Schema` to a Zod schema plus model options, and each call site by the changed APIs.
-Then check the [Date storage](docs/migration-from-dynamoose.md#the-date-storage-trap) of every model that
+The codemod `@monei-js/dynamodb-orm-codemod` converts each dynamoose `Schema` to a Zod schema plus model
+options, and each call site by the changed APIs. It marks what it cannot convert with a
+`TODO(dynamodb-orm)` comment.
+
+```sh
+npx @monei-js/dynamodb-orm-codemod tsconfig.json --dry-run   # lists the files it would change
+npx @monei-js/dynamodb-orm-codemod tsconfig.json
+```
+
+Then convert each TODO by hand, check the [Date storage](docs/migration-from-dynamoose.md#the-date-storage-trap) of every model that
 reads an existing table, and run your type check and tests. The
-[migration guide](docs/migration-from-dynamoose.md) lists every changed API.
+[migration guide](docs/migration-from-dynamoose.md) lists every changed API and
+[the codemod's options](docs/migration-from-dynamoose.md#the-codemod).
 
 ## The Zod adapter
 

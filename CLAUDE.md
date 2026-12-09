@@ -1,6 +1,6 @@
 # dynamodb-orm — Dev Guide
 
-pnpm workspace for `@monei-js/dynamodb-orm` (core + `@monei-js/dynamodb-orm/zod`, in `packages/dynamodb-orm`). Public repo, MIT, owned by MONEI Digital Payments S.L. User docs: `README.md`, `docs/migration-from-dynamoose.md`, `docs/benchmarks.md`.
+pnpm workspace for `@monei-js/dynamodb-orm` (core + `@monei-js/dynamodb-orm/zod`, in `packages/dynamodb-orm`) and `@monei-js/dynamodb-orm-codemod` (bin `dynamodb-orm-codemod`, in `packages/codemod`). Public repo, MIT, owned by MONEI Digital Payments S.L. User docs: `README.md`, `docs/migration-from-dynamoose.md`, `docs/benchmarks.md`.
 
 ## Commands (root)
 
@@ -29,8 +29,9 @@ Run `pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm check:packa
 - **Snippet gate.** Every `ts` block in `README.md` and the migration guide compiles (`tests/docs-snippets.test.ts`): lib blocks against the source entry points, dynamoose blocks against dynamoose 4.2.0's types. Any other fence language must be `sh` or `text`.
 - **No import side effects.** Importing either entry point changes no global, prototype or env, and builds no client (`tests/plan.test.ts`). So `src/` never imports `zod` at runtime (it writes Zod globals): type imports only, and `extendZod(z)` takes the caller's Zod.
 - **Fail loud** where dynamoose warns, guesses or sends an invalid request: `ConfigError` (model setup, or the first key/condition/query value whose field validates asynchronously), `ExpressionError` (paths, conditions, updates, keys, batches, transactions), `ValidationError` (schema), `MarshallError` (a value that cannot be stored). Only `update(item)` with a non-object throws a `TypeError`.
-- **Release traps:** the root manifest stays private and named `dynamodb-orm-workspace`; the package builds on `prepack` and ships `dist` + `README.md`; `provenance` lives only on the `release.yml` publish flag, never in `publishConfig` or `.npmrc`. `tests/package-exports.test.ts` guards them.
-- **Release:** set the package's `version` and its `CHANGELOG.md` entry, then push a tag `v<version>`; `release.yml` publishes it. Never publish by hand from an agent session.
+- **Codemod fixtures** (`packages/codemod/tests/fixtures`) are expected output byte for byte; oxfmt skips them. The codemod's TODO marker is `TODO(dynamodb-orm)`.
+- **Release traps:** the root manifest stays private and named `dynamodb-orm-workspace`; each package builds on `prepack`, ships `dist` + `README.md` and has a copy of the root `LICENSE`; `provenance` lives only on the `release.yml` publish flag, never in `publishConfig` or `.npmrc`. `packages/dynamodb-orm/tests/package-exports.test.ts` guards them for both manifests.
+- **Release:** set the package's `version` and its `CHANGELOG.md` entry, then push its tag: `v<version>` for the library, `codemod-v<version>` for the codemod; `release.yml` publishes it. Never publish by hand from an agent session.
 
 ## Benchmark gate
 
