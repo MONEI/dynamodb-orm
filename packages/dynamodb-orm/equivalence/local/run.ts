@@ -3,19 +3,23 @@
 // comes from a module of ready models, so the codebase's own model factory and extra methods run. All output stays in
 // the gitignored `.equivalence-local/`.
 //
-//   EQUIVALENCE_MODELS=<module exporting every ready model of the old side>
+//   EQUIVALENCE_MODELS=<module exporting every ready dynamoose model of the old side>
 //   EQUIVALENCE_LIB_MODELS=<module exporting every ready model of this lib's side>
 //   EQUIVALENCE_INSTANCE=<module exporting the codebase's `dynamoose` instance>
 //   EQUIVALENCE_ORACLE=<the dynamoose package directory that module resolves, e.g. under .equivalence-local/>
 //   EQUIVALENCE_PROJECT=<the PROJECT the codebase's table prefix reads>  [EQUIVALENCE_STAGE=dev, never prod]
 //   [EQUIVALENCE_STEPS=<module whose default export maps a step name to a ConsumerStep (bridge.ts)>]
-//   [EQUIVALENCE_REASONS=<JSON file mapping a model name, `<model>:<path>` or `<model>:<step>:<path>:<error kind>` to a reason>]
+//   [EQUIVALENCE_REASONS=<JSON file mapping a key to a reason: `<model>` (no sample), `<model>:<path>` (uncovered path),
+//     `<model>:<step>:<path>:<old error>/<new error>` (refused write), `<model>:<step>:uncompared` (consumer step)>]
+//   [EQUIVALENCE_DROP_LOCAL_TABLES=1: drop a table of a pair that DynamoDB Local already holds, as a stopped run leaves]
+//   [EQUIVALENCE_ALLOW_LIB_OLD_SIDE=1: tests only, models of this lib on the old side]
 //   pnpm equivalence:local [samples file]
 //
 // Models pair by table name. Per sampled item, each side reads it, writes it back, writes back the item the other
 // side wrote back, and runs the built-in updates and the consumer steps (bridge.ts); each write starts from the
-// sampled item. A difference fails the run. A model with no sample, a Date, Set, combine or index path no sample
-// shows, and a write both sides refuse fail it too, unless EQUIVALENCE_REASONS gives a reason.
+// sampled item. A difference fails the run, and no reason excuses it. A model with no sample, a Date, Set, combine or
+// index path no sample shows, a write both sides refuse, and a consumer step that compares no write on a sampled model
+// fail it too, unless EQUIVALENCE_REASONS gives a reason.
 //
 // With a samples file (any path, in sample.ts's format), the run reads it instead of `.equivalence-local/samples.json`,
 // and writes `manifest-<file>.json`, `report-<file>.json` and `summary-<file>.md` next to the default ones.
@@ -112,6 +116,12 @@ const oldModels = await readyModels(
   required('EQUIVALENCE_MODELS'),
   (v) => isDynamooseModel(v) || isLibModel(v)
 );
+const oldLibModels = oldModels.filter(isLibModel).length;
+// A lib model on the old side compares this lib with itself: a pass that proves nothing.
+if (oldLibModels > 0 && process.env.EQUIVALENCE_ALLOW_LIB_OLD_SIDE !== '1')
+  fail(
+    `EQUIVALENCE_MODELS exports ${oldLibModels} models of this lib: the old side takes dynamoose models only`
+  );
 const libModels = await readyModels(required('EQUIVALENCE_LIB_MODELS'), isLibModel);
 const consumerSteps: Record<string, ConsumerStep> = process.env.EQUIVALENCE_STEPS
   ? (await import(resolve(process.env.EQUIVALENCE_STEPS))).default
@@ -168,9 +178,11 @@ for (const entry of entries.values()) {
     entry.error ??= error instanceof Error ? error.message : String(error);
   }
 }
-const sorted = [...entries.values()].sort((a, b) =>
-  a.name < b.name ? -1 : a.name > b.name ? 1 : 0
-);
+const byName = (a: {name: string}, b: {name: string}) =>
+  a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+const sorted = [...entries.values()].sort(byName);
+if (!sorted.some((e) => e.sides.old && e.sides.new))
+  fail('no model pairs: no table has a model on each side');
 
 mkdirSync(OUT, {recursive: true});
 writeFileSync(
@@ -187,12 +199,14 @@ writeFileSync(
 
 let samples: Record<string, StoredItem[]>;
 try {
-  // sample.ts writes B and BS as base64 strings, as DynamoDB JSON does.
+  // sample.ts writes B and BS as base64 strings, as DynamoDB JSON does. A plain Uint8Array, as the SDK reads them: the
+  // comparator tells a Buffer from a Uint8Array.
+  const bytes = (v: string) => new Uint8Array(Buffer.from(v, 'base64'));
   samples = JSON.parse(readFileSync(SAMPLES, 'utf8'), (key, value) =>
     key === 'B' && typeof value === 'string'
-      ? Buffer.from(value, 'base64')
+      ? bytes(value)
       : key === 'BS' && Array.isArray(value)
-        ? value.map((v: string) => Buffer.from(v, 'base64'))
+        ? value.map(bytes)
         : value
   );
 } catch {
@@ -211,8 +225,13 @@ interface Result extends Partial<PairResult> {
   noSampleReason?: string;
   uncovered: Array<{path: string; reason?: string}>;
   refused?: Array<PairResult['refused'][number] & {reason?: string}>;
+  /** The consumer steps that compared no write on this model. */
+  uncompared?: Array<{step: string; reason?: string}>;
   error?: string;
 }
+
+const withReason = <T extends object>(value: T, key: string): T & {reason?: string} =>
+  reasons[key] ? {...value, reason: reasons[key]} : value;
 
 async function runEntry(entry: Entry): Promise<Result> {
   const items = samples[entry.name] ?? [];
@@ -223,10 +242,7 @@ async function runEntry(entry: Entry): Promise<Result> {
     // A model with no sample is one gap, not one per path.
     uncovered: (items.length === 0 ? [] : entry.paths)
       .filter((p) => !items.some((item) => isPresent(item, p)))
-      .map((path) => ({
-        path,
-        ...(reasons[`${entry.name}:${path}`] && {reason: reasons[`${entry.name}:${path}`]})
-      })),
+      .map((path) => withReason({path}, `${entry.name}:${path}`)),
     ...(entry.error && {error: entry.error})
   };
   if (items.length === 0 && reasons[entry.name]) result.noSampleReason = reasons[entry.name];
@@ -236,13 +252,16 @@ async function runEntry(entry: Entry): Promise<Result> {
       client,
       entry.sides as Record<'old' | 'new', Side>,
       items,
-      consumerSteps
+      consumerSteps,
+      {dropExisting: process.env.EQUIVALENCE_DROP_LOCAL_TABLES === '1'}
     );
     Object.assign(result, pair, {
-      refused: pair.refused.map((r) => {
-        const reason = reasons[`${entry.name}:${r.step}:${r.path}:${r.kind}`];
-        return {...r, ...(reason && {reason})};
-      })
+      refused: pair.refused.map((r) =>
+        withReason(r, `${entry.name}:${r.step}:${r.path}:${r.kind}`)
+      ),
+      uncompared: Object.entries(pair.consumer)
+        .filter(([, c]) => c.compared === 0)
+        .map(([step]) => withReason({step}, `${entry.name}:${step}:uncompared`))
     });
   } catch (error) {
     result.error = error instanceof Error ? error.message : String(error);
@@ -264,32 +283,20 @@ await Promise.all(
   })
 );
 client.destroy();
-results.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+results.sort(byName);
 writeFileSync(join(OUT, `report${RUN}.json`), JSON.stringify(results, null, 2));
 
 const gaps = (r: Result) => ({
   noSample: !r.error && r.items === 0 && !r.noSampleReason,
   uncovered: r.uncovered.filter((u) => !u.reason).length,
-  refused: (r.refused ?? []).filter((x) => !x.reason).length
+  refused: (r.refused ?? []).filter((x) => !x.reason).length,
+  uncompared: (r.uncompared ?? []).filter((x) => !x.reason).length
 });
 
 // The summary names no model, attribute or value: only counts, and the kind of each problem.
-const kindOf = (problem: string) => {
-  const step = problem.split(' › ')[1]?.split(' ')[0] ?? 'guard';
-  const what = /present on one side only/.test(problem)
-    ? 'an attribute on one side only'
-    : /resolve vs reject/.test(problem)
-      ? 'the old side resolves, this lib rejects'
-      : /reject vs resolve/.test(problem)
-        ? 'the old side rejects, this lib resolves'
-        : /false condition|changed the item/.test(problem)
-          ? 'a false condition'
-          : 'a value or type differs';
-  return `${step}: ${what}`;
-};
 const kinds = new Map<string, number>();
 for (const r of results)
-  for (const p of r.problems ?? []) kinds.set(kindOf(p), (kinds.get(kindOf(p)) ?? 0) + 1);
+  for (const p of r.problems ?? []) kinds.set(p.kind, (kinds.get(p.kind) ?? 0) + 1);
 // Quoted and parenthesized parts can name attributes.
 const errors = new Map<string, number>();
 for (const r of results) {
@@ -299,11 +306,10 @@ for (const r of results) {
 }
 const refusals = new Map<string, number>();
 for (const r of results)
-  for (const x of r.refused ?? [])
-    refusals.set(
-      `${x.step}: ${x.kind}${x.reason ? ' (with a reason)' : ''}`,
-      (refusals.get(`${x.step}: ${x.kind}${x.reason ? ' (with a reason)' : ''}`) ?? 0) + x.count
-    );
+  for (const x of r.refused ?? []) {
+    const key = `${x.step}: ${x.kind}${x.reason ? ' (with a reason)' : ''}`;
+    refusals.set(key, (refusals.get(key) ?? 0) + x.count);
+  }
 const sum = (f: (r: Result) => number) => results.reduce((n, r) => n + f(r), 0);
 const consumerNames = Object.keys(consumerSteps);
 const lines = [
@@ -311,14 +317,14 @@ const lines = [
   '',
   `Run on ${new RealDate().toISOString().slice(0, 10)}, stage ${STAGE}, on DynamoDB Local: the codebase on its own dynamoose build against the codebase ported to this lib, both from modules of ready models, over items sampled read-only from the tables of a non-production account (\`sample.ts\`). Generated by \`equivalence/local/run.ts\`; model, attribute and table names are left out.`,
   '',
-  `- models: ${results.length}`,
+  `- models: ${results.length}; on the old side: ${oldModels.length - oldLibModels} dynamoose models, ${oldLibModels} models of this lib`,
   `- models the run could not handle: ${results.filter((r) => r.error).length}`,
   `- models with no sampled item: ${results.filter((r) => !r.error && r.items === 0).length} (${results.filter((r) => gaps(r).noSample).length} without a reason)`,
   `- sampled items: ${sum((r) => r.items)}`,
-  `- built-in steps run: ${sum((r) => r.builtInSteps ?? 0)}, consumer steps run: ${sum((r) => r.consumerSteps ?? 0)}`,
+  `- built-in steps run: ${sum((r) => r.builtInSteps ?? 0)}, consumer steps run: ${sum((r) => consumerNames.reduce((n, c) => n + (r.consumer?.[c]?.ran ?? 0), 0))}`,
   ...consumerNames.map(
     (n, i) =>
-      `- consumer step ${i + 1}: ${sum((r) => r.consumer?.[n]?.ran ?? 0)} run, ${sum((r) => r.consumer?.[n]?.compared ?? 0)} accepted by both sides and compared`
+      `- consumer step ${i + 1}: ${sum((r) => r.consumer?.[n]?.ran ?? 0)} run, ${sum((r) => r.consumer?.[n]?.compared ?? 0)} accepted by both sides and compared, ${sum((r) => r.consumer?.[n]?.matched ?? 0)} equal; ${results.filter((r) => r.uncompared?.some((u) => u.step === n)).length} sampled models where it compared no write (${sum((r) => (r.uncompared ?? []).filter((u) => u.step === n && !u.reason).length)} without a reason)`
   ),
   `- writes both sides refuse: ${sum((r) => (r.refused ?? []).reduce((n, x) => n + x.count, 0))}, in ${results.filter((r) => (r.refused ?? []).length > 0).length} models (${sum((r) => gaps(r).refused)} step, path and kind without a reason)`,
   `- models with every step equal: ${results.filter((r) => !r.error && r.items > 0 && (r.problems ?? []).length === 0).length}`,
@@ -346,6 +352,13 @@ writeFileSync(SUMMARY, lines.join('\n'));
 console.log(lines.join('\n'));
 const failed = results.some((r) => {
   const g = gaps(r);
-  return r.error || (r.problems ?? []).length > 0 || g.noSample || g.uncovered > 0 || g.refused > 0;
+  return (
+    r.error ||
+    (r.problems ?? []).length > 0 ||
+    g.noSample ||
+    g.uncovered > 0 ||
+    g.refused > 0 ||
+    g.uncompared > 0
+  );
 });
 process.exit(failed ? 1 : 0);

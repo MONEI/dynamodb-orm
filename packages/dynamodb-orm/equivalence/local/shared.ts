@@ -23,9 +23,22 @@ export const required = (name: string): string => process.env[name] ?? fail(`set
 export const isLibModel = (v: any): boolean =>
   typeof v === 'function' && typeof v.tableName === 'string' && typeof v.fromStored === 'function';
 
-/** Whether a stored item holds the dot path `path`. */
+/** The segments of a path of `model.options`: `a.list[].b` is `a`, `list`, `[]`, `b`. */
+export const segmentsOf = (path: string): string[] =>
+  path.split('.').flatMap((s) => {
+    const [name = '', ...elements] = s.split('[]');
+    return [name, ...elements.map(() => '[]')];
+  });
+
+function holds(value: AttributeValue | undefined, segments: readonly string[]): boolean {
+  if (value === undefined) return false;
+  const [seg, ...rest] = segments;
+  if (seg === undefined) return true;
+  if (seg === '[]') return (value.L ?? []).some((element) => holds(element, rest));
+  return holds(value.M?.[seg], rest);
+}
+
+/** Whether a stored item holds the path `path`; a `[]` segment holds when any list element holds the rest. */
 export function isPresent(item: Record<string, AttributeValue>, path: string): boolean {
-  let value: AttributeValue | undefined = {M: item};
-  for (const seg of path.split('.')) value = value?.M?.[seg];
-  return value !== undefined;
+  return holds({M: item}, segmentsOf(path));
 }

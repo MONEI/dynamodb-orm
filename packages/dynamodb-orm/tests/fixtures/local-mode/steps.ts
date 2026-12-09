@@ -1,8 +1,15 @@
 // The consumer steps of the local-mode fixture: the consumer's own method, on the models that have it.
+// FIXTURE_INJECT=stepThrows makes the step throw; stepCounts gives this lib's side no operation.
 import type {ConsumerStep} from '../../../equivalence/local/bridge.js';
+import {Docs} from './lib-models.js';
+import {inject} from './schemas.js';
 
 const steps: Record<string, ConsumerStep> = {
-  rename: (model, item) =>
-    typeof model.rename === 'function' ? [() => model.rename({id: item.id})] : []
+  rename: (model, item) => {
+    if (typeof model.rename !== 'function') return [];
+    if (inject === 'stepThrows') throw new RangeError('injected');
+    if (inject === 'stepCounts' && model === Docs) return [];
+    return [() => model.rename({id: item.id})];
+  }
 };
 export default steps;

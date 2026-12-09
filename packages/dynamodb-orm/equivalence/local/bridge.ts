@@ -12,7 +12,7 @@ import {
   PutItemCommand
 } from '@aws-sdk/client-dynamodb';
 import {randomUUID} from 'node:crypto';
-import {unmarshallItem} from '../../src/marshall.js';
+import {isPlainObject, unmarshallItem} from '../../src/marshall.js';
 import {difference} from '../comparator.js';
 import {clone, scan} from '../harness.js';
 import {isLibModel} from './shared.js';
@@ -103,18 +103,25 @@ const errorName = (o: Outcome) =>
 export interface Refusal {
   step: string;
   path: string;
-  /** The error class name this lib's side threw. */
+  /** The error class names of the two sides: `<old>/<new>`. */
   kind: string;
   count: number;
 }
 
+export interface Problem {
+  /** The item, the step and the path. */
+  label: string;
+  /** The step and what differs. Names no attribute. */
+  kind: string;
+  detail: string;
+}
+
 export interface PairResult {
   builtInSteps: number;
-  consumerSteps: number;
-  /** Per consumer step: the operations run, and the writes both sides accepted and compared. */
-  consumer: Record<string, {ran: number; compared: number}>;
-  problems: string[];
-  /** Writes (and reads) both sides refused, by step, path and error kind. */
+  /** Per consumer step: the operations run, the writes both sides accepted and compared, and those equal. */
+  consumer: Record<string, {ran: number; compared: number; matched: number}>;
+  problems: Problem[];
+  /** Writes (and reads) both sides refused, by step, path and error kinds. */
   refused: Refusal[];
 }
 
@@ -148,8 +155,6 @@ function transformedInput(field: any, value: string): string | undefined {
   return undefined;
 }
 
-const isPlainObject = (v: unknown): v is Item =>
-  typeof v === 'object' && v !== null && Object.getPrototypeOf(v) === Object.prototype;
 // A name a dot path can hold.
 const isSegment = (k: string) => /^[^.[\]]+$/.test(k);
 
@@ -161,7 +166,8 @@ function falseValue(v: unknown): unknown {
 
 function setElement(set: Set<unknown>): unknown {
   const [first] = set;
-  return typeof first === 'number' || typeof first === 'bigint' ? 1 : 'equivalence-added';
+  if (typeof first === 'number' || typeof first === 'bigint') return 1;
+  return first instanceof Uint8Array ? Buffer.from('equivalence-added') : 'equivalence-added';
 }
 
 /** The built-in writes of one sampled item, all seeded from it, but the cross write-back (built after the write-back). */
@@ -187,8 +193,13 @@ function builtInWrites(seed: StoredItem, read: Item, keyNames: string[], newSche
         run: update({[a]: transformed})
       });
     writes.push({step: 'remove', path: a, seed: both, run: update({$REMOVE: [a]})});
-    if (typeof v === 'number')
-      writes.push({step: 'add', path: a, seed: both, run: update({$ADD: {[a]: 1}})});
+    if (typeof v === 'number' || typeof v === 'bigint')
+      writes.push({
+        step: 'add',
+        path: a,
+        seed: both,
+        run: update({$ADD: {[a]: typeof v === 'bigint' ? 1n : 1}})
+      });
     if (v instanceof Set && v.size > 0)
       writes.push({
         step: 'add',
@@ -196,12 +207,13 @@ function builtInWrites(seed: StoredItem, read: Item, keyNames: string[], newSche
         seed: both,
         run: update({$ADD: {[a]: new Set([setElement(v)])}})
       });
-    if (isPlainObject(v)) {
+    if (typeof v === 'object' && v !== null && isPlainObject(v)) {
       const [k] = Object.keys(v).filter(isSegment).sort();
       if (k !== undefined) {
         const path = `${a}.${k}`;
         writes.push({step: 'nestedUpdate', path, seed: both, run: update({[path]: v[k]})});
         writes.push({step: 'nestedRemove', path, seed: both, run: update({$REMOVE: [path]})});
+        writes.push({step: 'nestedNull', path, seed: both, run: update({[path]: null})});
       }
     }
   }
@@ -225,19 +237,33 @@ function builtInWrites(seed: StoredItem, read: Item, keyNames: string[], newSche
   return writes;
 }
 
-const BUILT_IN_ERRORS = new Set(['TypeError', 'ReferenceError', 'RangeError', 'SyntaxError']);
+const BUILT_IN_ERRORS = new Set([
+  'TypeError',
+  'ReferenceError',
+  'RangeError',
+  'SyntaxError',
+  'EvalError',
+  'URIError'
+]);
+
+export interface PairOptions {
+  /** Drops a table of the pair's name that DynamoDB Local already holds, instead of failing the pair. */
+  dropExisting?: boolean;
+}
 
 /** Creates the pair's table on DynamoDB Local, runs every step on each sampled item, and deletes the table. */
 export async function runPair(
   client: DynamoDBClient,
   sides: Record<Which, Side>,
   samples: readonly StoredItem[],
-  consumerSteps: Readonly<Record<string, ConsumerStep>>
+  consumerSteps: Readonly<Record<string, ConsumerStep>>,
+  {dropExisting = false}: PairOptions = {}
 ): Promise<PairResult> {
   const result: PairResult = {
     builtInSteps: 0,
-    consumerSteps: 0,
-    consumer: Object.fromEntries(Object.keys(consumerSteps).map((n) => [n, {ran: 0, compared: 0}])),
+    consumer: Object.fromEntries(
+      Object.keys(consumerSteps).map((n) => [n, {ran: 0, compared: 0, matched: 0}])
+    ),
     problems: [],
     refused: []
   };
@@ -249,8 +275,12 @@ export async function runPair(
   try {
     await client.send(new CreateTableCommand(request));
   } catch (error) {
-    // A table a stopped run left behind.
     if ((error as Error).name !== 'ResourceInUseException') throw error;
+    // A stopped run leaves its tables, but the table can also hold data that is not this run's.
+    if (!dropExisting)
+      throw new Error(
+        `DynamoDB Local already holds the table '${table}': set EQUIVALENCE_DROP_LOCAL_TABLES=1 to drop it`
+      );
     await client.send(new DeleteTableCommand({TableName: table}));
     await client.send(new CreateTableCommand(request));
   }
@@ -261,11 +291,37 @@ export async function runPair(
     await client.send(new PutItemCommand({TableName: table, Item: clone(seed)}));
     rows = [seed];
   };
-  const refuse = (step: string, path: string, kind: string) => {
+  const refuse = (step: string, path: string, outcomes: Record<Which, Outcome>) => {
+    const kind = `${errorName(outcomes.old)}/${errorName(outcomes.new)}`;
     const found = result.refused.find((r) => r.step === step && r.path === path && r.kind === kind);
     if (found) found.count++;
     else result.refused.push({step, path, kind, count: 1});
   };
+  const problem = (label: string, step: string, what: string, detail: string) =>
+    result.problems.push({label, kind: `${step}: ${what}`, detail});
+  // A built-in JS error is a bug of that side, never a refusal.
+  const builtInErrors = (label: string, step: string, outcomes: Record<Which, Outcome>) => {
+    const found = (['old', 'new'] as const).filter((which) =>
+      BUILT_IN_ERRORS.has(errorName(outcomes[which]))
+    );
+    for (const which of found)
+      problem(
+        label,
+        step,
+        'a built-in JS error',
+        `the ${which} side rejects with a ${errorName(outcomes[which])}`
+      );
+    return found.length > 0;
+  };
+  const mismatch = (label: string, step: string, {old: o, new: n}: Record<Which, Outcome>) =>
+    problem(
+      label,
+      step,
+      o.outcome === 'resolve'
+        ? 'the old side resolves, this lib rejects'
+        : 'the old side rejects, this lib resolves',
+      errorName(o.outcome === 'reject' ? o : n)
+    );
 
   try {
     // Each side must read a row only DynamoDB Local holds: a side bound to another endpoint, region or key reads nothing.
@@ -302,32 +358,37 @@ export async function runPair(
       }
       if (consumer) result.consumer[consumer]!.ran++;
       else result.builtInSteps++;
-      const [o, n] = [outcomes.old, outcomes.new];
-      if (n.outcome === 'reject' && BUILT_IN_ERRORS.has(errorName(n)))
-        result.problems.push(
-          `${label}: this lib rejects with a ${errorName(n)}, a bug rather than a refusal`
-        );
+      if (builtInErrors(label, w.step, outcomes)) return stored;
       if (w.mustFail) {
         for (const which of ['old', 'new'] as const) {
           const name = errorName(outcomes[which]);
           if (name !== 'ConditionalCheckFailedException')
-            result.problems.push(
-              `${label}: the ${which} side ${name ? `rejects with ${name}` : 'accepts'} a false condition`
+            problem(
+              label,
+              w.step,
+              'a false condition',
+              `the ${which} side ${name ? `rejects with ${name}` : 'accepts'} it`
             );
           const d = difference([w.seed[which]], stored[which], '$', 'stored');
-          if (d) result.problems.push(`${label}: the ${which} side changed the item: ${d}`);
+          if (d) problem(label, w.step, 'a false condition changes the item', `${which}: ${d}`);
         }
         return stored;
       }
-      if (o.outcome !== n.outcome) {
-        const rejected = o.outcome === 'reject' ? o : n;
-        result.problems.push(`${label}: ${o.outcome} vs ${n.outcome} (${errorName(rejected)})`);
-      } else if (o.outcome === 'reject') refuse(w.step, w.path, errorName(n));
-      else {
-        const d = difference(stored.old, stored.new, '$', 'stored');
-        if (d) result.problems.push(`${label} › stored: ${d}`);
-        else if (consumer) result.consumer[consumer]!.compared++;
+      if (outcomes.old.outcome !== outcomes.new.outcome) {
+        mismatch(label, w.step, outcomes);
+        return stored;
       }
+      const d = difference(stored.old, stored.new, '$', 'stored');
+      if (outcomes.old.outcome === 'reject') {
+        refuse(w.step, w.path, outcomes);
+        if (d) problem(label, w.step, 'stored items differ after both sides reject', d);
+        return stored;
+      }
+      if (consumer) {
+        result.consumer[consumer]!.compared++;
+        if (!d) result.consumer[consumer]!.matched++;
+      }
+      if (d) problem(label, w.step, 'stored items differ', d);
       return stored;
     };
 
@@ -339,19 +400,25 @@ export async function runPair(
         reads[which] = await settle(() => sides[which].get(clone(key)));
       }
       result.builtInSteps++;
+      const label = `item ${i} › read *`;
       const [o, n] = [reads.old, reads.new];
-      if (o.outcome !== n.outcome)
-        result.problems.push(`item ${i} › read *: ${o.outcome} vs ${n.outcome}`);
-      else if (o.outcome === 'reject') refuse('read', '*', errorName(n));
-      else if (o.value === undefined || (n as {value?: unknown}).value === undefined)
-        result.problems.push(`item ${i} › read *: a side does not find the seeded item`);
-      else {
-        const d = difference(o.value, (n as {value?: unknown}).value);
-        if (d) result.problems.push(`item ${i} › read *: ${d}`);
+      const [x, y] = [o, n].map((r) => (r.outcome === 'resolve' ? r.value : undefined));
+      if (!builtInErrors(label, 'read', reads)) {
+        if (o.outcome !== n.outcome) mismatch(label, 'read', reads);
+        else if (o.outcome === 'reject') refuse('read', '*', reads);
+        else if (x === undefined || y === undefined)
+          problem(
+            label,
+            'read',
+            'a side does not find the seeded item',
+            x === y ? 'both sides' : `the ${x === undefined ? 'old' : 'new'} side`
+          );
+        else {
+          const d = difference(x, y);
+          if (d) problem(label, 'read', 'read values differ', d);
+        }
       }
-      const read = (
-        o.outcome === 'resolve' ? o.value : n.outcome === 'resolve' ? n.value : undefined
-      ) as Item | undefined;
+      const read = (x ?? y) as Item | undefined;
       if (read === undefined) continue;
 
       const both = {old: seed, new: seed};
@@ -378,23 +445,29 @@ export async function runPair(
           for (const which of ['old', 'new'] as const)
             ops[which] = step(sides[which].model, clone(read));
         } catch (error) {
-          result.problems.push(`item ${i} › ${name}: the step throws (${(error as Error).name})`);
-          continue;
-        }
-        if (ops.old.length !== ops.new.length) {
-          result.problems.push(
-            `item ${i} › ${name}: ${ops.old.length} operations on the old side, ${ops.new.length} on this lib's`
+          problem(
+            `item ${i} › ${name}`,
+            name,
+            'the step throws',
+            error instanceof Error ? error.name : typeof error
           );
           continue;
         }
-        for (let j = 0; j < ops.old.length; j++) {
-          result.consumerSteps++;
+        if (ops.old.length !== ops.new.length) {
+          problem(
+            `item ${i} › ${name}`,
+            name,
+            'the sides give different operation counts',
+            `${ops.old.length} on the old side, ${ops.new.length} on this lib's`
+          );
+          continue;
+        }
+        for (let j = 0; j < ops.old.length; j++)
           await runWrite(
             `item ${i} › ${name}[${j}] *`,
             {step: name, path: '*', seed: both, run: (_, which) => ops[which][j]!()},
             name
           );
-        }
       }
     }
   } finally {

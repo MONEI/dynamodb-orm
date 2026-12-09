@@ -13,6 +13,11 @@ All notable changes to `@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm-code
 - A `MarshallError` thrown while a stored item is read carries a `code`: `unreadableNumber`, `unsupportedType` or
   `protoKey`.
 - Types `ResolvedOptions`, `ResolvedIndex`, `ResolvedTimestamp`, `SetType` and `MarshallErrorCode`.
+- Repo scripts only, not in the package: the local equivalence mode (`pnpm equivalence:local`) takes dynamoose
+  models only on the old side; `EQUIVALENCE_ALLOW_LIB_OLD_SIDE=1` lets tests put models of this lib there. It fails
+  a pair whose table DynamoDB Local already holds; `EQUIVALENCE_DROP_LOCAL_TABLES=1` drops that table first. The
+  key of a refused write in `EQUIVALENCE_REASONS` names the error of each side (`<old>/<new>`), and
+  `<model>:<step>:uncompared` excuses a consumer step that compares no write.
 
 ## codemod 0.1.1
 
