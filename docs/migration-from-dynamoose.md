@@ -119,7 +119,7 @@ file's path and new text), `todos` (`file`, `line`, `message`) and `sdkImports`.
 | `M.table().name`                                       | `M.tableName`                                                                  |
 | `M.table().hashKey`, `M.table().rangeKey`              | `M.hashKey`, `M.rangeKey` (attribute names)                                    |
 | `M.table().create({return: 'request'})`                | `M.createTableInput()` (on-demand billing)                                     |
-| `M.schemas[0]`, `getIndexes(M)`, `getAttributeType(…)` | `M.schema`; `M.options`: keys, indexes, Date, Set and default paths            |
+| `schema.getIndexes(M)`, `schema.attributes()`          | `M.schema`; `M.options`: keys, indexes, Date, Set and default paths            |
 | `new dynamoose.Condition(…)` passed to a model         | `M.condition()…`, typed from the schema                                        |
 | `InstanceType<typeof dynamoose.Condition>`             | `Condition`                                                                    |
 | `e instanceof ConditionalCheckFailedException`         | `isConditionalCheckFailed(e)`                                                  |

@@ -295,13 +295,20 @@ function hasDefault(s: $ZodType): boolean {
   }
 }
 
-// Children come from both ends of a pipe: the input end gets the defaults of a write, the output end is stored.
+// The schemas at the ends of `s`: through wrappers, and both sides of each pipe.
+function ends(s: $ZodType): $ZodType[] {
+  const d = def(s);
+  if (WRAPPERS.has(d.type)) return ends(d.innerType);
+  return d.type === 'pipe' ? [...ends(d.in), ...ends(d.out)] : [s];
+}
+
+// A write puts in the defaults of a pipe's input side and stores its output side, so the walk goes into both.
 function describeFields(schema: $ZodType, path: string, out: Fields): void {
   const add = (child: $ZodType, at: string) => {
     if (hasDefault(child)) out.defaults.add(at);
     describeFields(child, at, out);
   };
-  for (const end of new Set([inputEnd(schema), unwrap(schema)])) {
+  for (const end of ends(schema)) {
     const d = def(end);
     if (d.type === 'object')
       for (const [key, field] of Object.entries<$ZodType>(d.shape))

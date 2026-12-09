@@ -441,6 +441,9 @@ describe('clients and tables', () => {
         .number()
         .default(1)
         .transform((n) => n * 100),
+      piped: z
+        .object({a: z.string().default('x')})
+        .pipe(z.object({a: z.string(), b: z.number().default(1)})),
       joined: combine(z.string(), ['pk', 'state'], '#'),
       tags: z.set(z.string()).optional(),
       counts: z.set(z.number()).optional(),
@@ -496,6 +499,8 @@ describe('clients and tables', () => {
         'count',
         'token',
         'total',
+        'piped.a',
+        'piped.b',
         'meta.flag',
         'lines[].qty',
         'createdAt'

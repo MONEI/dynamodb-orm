@@ -71,7 +71,7 @@ export interface Model<Name extends string = string, T extends Types = Types> {
   readonly rangeKey: [T['range']] extends [never] ? undefined : T['range'];
   /** The schema passed to `model()`. */
   readonly schema: StandardSchema;
-  /** What `model()` resolved from the options and the schema's marks. Built on first read. */
+  /** What `model()` resolved from the options and the schema's marks. Built on first read. It calls no default. */
   readonly options: ResolvedOptions;
 
   get(
