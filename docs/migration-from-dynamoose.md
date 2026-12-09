@@ -67,9 +67,11 @@ npx dynamodb-orm-codemod tsconfig.json
   comment that says why and what to do. A schema or a `model()` with any part that does not convert stays
   whole, and so does the code that depends on it. Fix each TODO by hand, or change the code and run the
   codemod again. A second run over converted code changes nothing.
-- **Exit code.** 0 when nothing is left to do, 1 when a TODO is left, 2 for a bad command line.
+- **Exit code.** 0 when nothing is left to do, 1 when a TODO is left, 2 for a bad command line, 3 when the
+  codemod failed.
 - **Direct SDK imports.** It lists each value import from `@aws-sdk/client-dynamodb`, `@aws-sdk/lib-dynamodb`
-  and `@aws-sdk/util-dynamodb`, with the dynamodb-orm API that usually replaces it. It does not change them.
+  and `@aws-sdk/util-dynamodb`, with the dynamodb-orm API that usually replaces it. It does not change them,
+  except that it removes a `ConditionalCheckFailedException` import whose uses it all rewrote.
 - **Formatting.** It does not format what it writes. Run the project's formatter after it.
 - **dynamoose must resolve.** It reads the project's types, so the project must still resolve `dynamoose`
   when it runs. Remove dynamoose after the run.

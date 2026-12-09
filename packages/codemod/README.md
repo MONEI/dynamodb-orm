@@ -9,16 +9,22 @@ npx @monei-js/dynamodb-orm-codemod tsconfig.json --dry-run   # lists the files i
 npx @monei-js/dynamodb-orm-codemod tsconfig.json
 ```
 
+Node 24 or later. It runs on a TypeScript project through its `tsconfig.json`.
+
 The project must still resolve `dynamoose` when the codemod runs. The exit code is 0 when nothing is left to
-do, 1 when a TODO is left, and 2 for a bad command line. The codemod does not format what it writes: run
-the project's formatter after it.
+do, 1 when a TODO is left, 2 for a bad command line, and 3 when the codemod failed. The codemod does not
+format what it writes: run the project's formatter after it.
 
 The same run is a function, for scripts:
 
-```text
+```ts
 import {migrate} from '@monei-js/dynamodb-orm-codemod';
 
-const {changed, todos, sdkImports} = await migrate({tsconfig: 'tsconfig.json', sources: ['@acme/db'], dryRun: true});
+const {changed, todos, sdkImports} = await migrate({
+  tsconfig: 'tsconfig.json',
+  sources: ['@acme/db'],
+  dryRun: true
+});
 ```
 
 `changed` holds each file's path and new text, `todos` each TODO left (`file`, `line`, `message`), and

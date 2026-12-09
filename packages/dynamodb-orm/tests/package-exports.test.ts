@@ -24,16 +24,22 @@ let installed: string;
 const node = (args: string[]) =>
   execFileSync(process.execPath, args, {cwd: work, encoding: 'utf8'}).trim();
 
+/** Packs the package in `dir` into `into` and moves the extracted tarball to `into/node_modules/<name>`. */
+function packInto(dir: string, into: string, name: string): string {
+  // pnpm pack runs prepack, so this also proves the tarball gets a fresh build.
+  execFileSync('pnpm', ['pack', '--pack-destination', into], {cwd: dir, stdio: 'ignore'});
+  const tarball = readdirSync(into).find((f) => f.endsWith('.tgz'));
+  if (!tarball) throw new Error('pnpm pack produced no tarball');
+  execFileSync('tar', ['-xzf', tarball], {cwd: into});
+  const target = join(into, 'node_modules', name);
+  mkdirSync(join(target, '..'), {recursive: true});
+  renameSync(join(into, 'package'), target);
+  return target;
+}
+
 beforeAll(() => {
   work = mkdtempSync(join(tmpdir(), 'dynamodb-orm-pack-'));
-  // pnpm pack runs prepack, so this also proves the tarball gets a fresh build.
-  execFileSync('pnpm', ['pack', '--pack-destination', work], {cwd: pkgDir, stdio: 'ignore'});
-  const tarball = readdirSync(work).find((f) => f.endsWith('.tgz'));
-  if (!tarball) throw new Error('pnpm pack produced no tarball');
-  execFileSync('tar', ['-xzf', tarball], {cwd: work});
-  mkdirSync(join(work, 'node_modules/@monei-js'), {recursive: true});
-  installed = join(work, 'node_modules/@monei-js/dynamodb-orm');
-  renameSync(join(work, 'package'), installed);
+  installed = packInto(pkgDir, work, '@monei-js/dynamodb-orm');
   // What a consumer's install adds next to the package: the peer dependency and the dependencies.
   mkdirSync(join(work, 'node_modules/@aws-sdk'));
   for (const dep of ['@aws-sdk/client-dynamodb', '@aws-sdk/util-dynamodb', 'zod']) {
@@ -84,6 +90,61 @@ describe('packed tarball', () => {
       '/node_modules/@monei-js/dynamodb-orm/dist/zod/index.cjs'
     ]);
   });
+});
+
+describe('packed codemod tarball', () => {
+  const codemodDir = join(root, 'packages/codemod');
+  let dir: string;
+  let bin: (args: string[]) => {status: number | null; stdout: string; stderr: string};
+
+  beforeAll(() => {
+    // Its own directory: the pack and the extraction above would collide in `work`.
+    dir = mkdtempSync(join(tmpdir(), 'dynamodb-orm-codemod-pack-'));
+    const codemod = packInto(codemodDir, dir, '@monei-js/dynamodb-orm-codemod');
+    symlinkSync(
+      realpathSync(join(codemodDir, 'node_modules/ts-morph')),
+      join(dir, 'node_modules/ts-morph')
+    );
+    bin = (args) =>
+      spawnSync(process.execPath, [join(codemod, 'dist/bin.js'), ...args], {
+        cwd: dir,
+        encoding: 'utf8'
+      });
+  }, 120_000);
+
+  afterAll(() => {
+    if (dir) rmSync(dir, {recursive: true, force: true});
+  });
+
+  it('ships the dist entry files, the README, the LICENSE and the manifest', () => {
+    const codemod = join(dir, 'node_modules/@monei-js/dynamodb-orm-codemod');
+    expect((readdirSync(codemod, {recursive: true}) as string[]).sort()).toEqual([
+      'LICENSE',
+      'README.md',
+      'dist',
+      'dist/bin.js',
+      'dist/index.cjs',
+      'dist/index.d.cts',
+      'dist/index.d.ts',
+      'dist/index.js',
+      'package.json'
+    ]);
+  });
+
+  it('runs the bin and exits 2 with the usage on a bad command line', () => {
+    const run = bin([]);
+    expect(run.stdout).toBe(
+      'usage: dynamodb-orm-codemod <tsconfig> [--dry-run] [--source <module>]... [--target <module>] [--zod <module>]\n'
+    );
+    expect(run.status).toBe(2);
+  });
+
+  // Exit 1 means a TODO is left, so a crash must not exit 1.
+  it('exits 3 when the codemod fails', () => {
+    const run = bin(['missing/tsconfig.json']);
+    expect(run.stderr).toContain('missing/tsconfig.json');
+    expect(run.status).toBe(3);
+  }, 60_000);
 });
 
 describe('a consumer library', () => {
@@ -159,9 +220,10 @@ describe('release manifests', () => {
     expect(published.map((p) => p.name)).not.toContain(rootPkg.name);
   });
 
-  it('builds on prepack and never forces provenance', () => {
+  it('builds on prepack, ships dist and the README, and never forces provenance', () => {
     for (const p of published) {
       expect(p.scripts.prepack, p.name).toBe('pnpm build');
+      expect(p.files, p.name).toEqual(['dist', 'README.md']);
       expect(p.publishConfig, p.name).not.toHaveProperty('provenance');
     }
     expect(readdirSync(root)).not.toContain('.npmrc');

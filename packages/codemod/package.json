@@ -49,8 +49,7 @@
     "README.md"
   ],
   "sideEffects": [
-    "./dist/bin.js",
-    "./dist/bin.cjs"
+    "./dist/bin.js"
   ],
   "engines": {
     "node": ">=24"

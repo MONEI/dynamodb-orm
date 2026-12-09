@@ -30,8 +30,9 @@ pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm check:package
 - `pnpm format` formats with oxfmt. `pnpm check` only verifies.
 - `pnpm lint` runs oxlint.
 - `pnpm typecheck` runs `tsc --noEmit` in each package.
-- `pnpm test` runs the unit and type tests, the snippet gate (every `ts` block in `README.md` and the
-  migration guide compiles) and the packed-tarball test. Tests cannot reach the network.
+- `pnpm test` runs the unit and type tests, the snippet gate (every `ts` block in `README.md`, the
+  migration guide and the codemod's README compiles), the packed-tarball tests and the codemod fixture
+  tests. The codemod's scripts build the library first. Tests cannot reach the network.
 - `pnpm check:package` builds the packages and runs publint and attw.
 
 ## Integration tests and DynamoDB Local
@@ -51,8 +52,12 @@ docker run --rm -p 8127:8000 amazon/dynamodb-local:3.3.2
 DYNAMODB_LOCAL_ENDPOINT=http://127.0.0.1:8127 pnpm test:integration
 ```
 
-Run them after any change to a write, read, update, query, transaction or batch path. An integration test
-checks the raw stored item (a raw SDK `GetItem` or `Scan`), not only what the library returns.
+`pnpm test:integration` runs the integration tests of both packages. The codemod's integration test writes
+the items of its schema fixtures through dynamoose and through the codemod's output, and compares them.
+
+Run them after any change to a write, read, update, query, transaction or batch path, and after any change
+to the codemod's schema or model transforms. An integration test checks the raw stored item (a raw SDK
+`GetItem` or `Scan`), not only what the library returns.
 
 ## The equivalence suite
 

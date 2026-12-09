@@ -23,10 +23,11 @@ updates, conditions and queries are typed from it. It reads and writes tables th
   <img alt="Bar chart, calls per second on a 60-attribute schema, higher is better. Create: dynamodb-orm 23,300, hand-written AWS SDK 20,100, dynamoose 256. Get: dynamodb-orm 107,000, hand-written AWS SDK 84,300, dynamoose 281. Update: dynamodb-orm 69,400, hand-written AWS SDK 66,800, dynamoose 78.8. Query of 100 items: dynamodb-orm 1,070, hand-written AWS SDK 836, dynamoose 3.76." src="docs/assets/benchmark-order-light.svg" width="800">
 </picture>
 
-| entry point                  | what it is                                          |
-| ---------------------------- | --------------------------------------------------- |
-| `@monei-js/dynamodb-orm`     | the library                                         |
-| `@monei-js/dynamodb-orm/zod` | the Zod 4 adapter: field metadata and `extendZod()` |
+| entry point                      | what it is                                                                                                           |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `@monei-js/dynamodb-orm`         | the library                                                                                                          |
+| `@monei-js/dynamodb-orm/zod`     | the Zod 4 adapter: field metadata and `extendZod()`                                                                  |
+| `@monei-js/dynamodb-orm-codemod` | the codemod, bin `dynamodb-orm-codemod`: see [Migrate from dynamoose](#migrate-from-dynamoose-to-typescript-and-zod) |
 
 Pre-release: the API may still change before 1.0.
 
@@ -229,8 +230,8 @@ can only validate a whole value), and keys and condition values are not transfor
 
 ## Docs
 
-The [migration guide](docs/migration-from-dynamoose.md) and the [benchmarks](docs/benchmarks.md). The TSDoc
-in the package types is the API reference.
+The [migration guide](docs/migration-from-dynamoose.md), the [codemod](packages/codemod/README.md) and the
+[benchmarks](docs/benchmarks.md). The TSDoc in the package types is the API reference.
 
 ## Contributing
 

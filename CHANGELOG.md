@@ -13,7 +13,7 @@ The first release of `@monei-js/dynamodb-orm-codemod` (bin `dynamodb-orm-codemod
 - Lists the direct DynamoDB SDK imports with the API that replaces each.
 - `--dry-run`, `--source`, `--target` and `--zod`; `migrate()` runs the same from a script.
 
-## 0.1.0
+## dynamodb-orm 0.1.0
 
 The first release. Pre-release: the API may still change before 1.0.
 

@@ -5,7 +5,11 @@ import {describe, expect, it} from 'vitest';
 
 const pkgDir = join(import.meta.dirname, '..');
 const root = join(pkgDir, '../..');
-const LIBRARY_DOCS = ['README.md', 'docs/migration-from-dynamoose.md'];
+const LIBRARY_DOCS = [
+  'README.md',
+  'docs/migration-from-dynamoose.md',
+  'packages/codemod/README.md'
+];
 // DOCS_SITE_DIR lists directories of docs-site pages (path-delimiter separated). A page carrying the
 // sync marker is a copy of a library doc or TypeDoc output, so only the authored pages are gated here.
 const SITE_DOCS = (process.env.DOCS_SITE_DIR ?? '')
@@ -61,6 +65,7 @@ function compile(list: readonly Snippet[]): {compiled: number; errors: string[]}
         paths: {
           '@monei-js/dynamodb-orm': ['./src/index.ts'],
           '@monei-js/dynamodb-orm/zod': ['./src/zod/index.ts'],
+          '@monei-js/dynamodb-orm-codemod': ['../codemod/src/index.ts'],
           // dynamoose 4.2.0 from npm: the only dynamoose the docs compare against.
           dynamoose: ['./node_modules/dynamoose/dist/index.d.ts']
         }
