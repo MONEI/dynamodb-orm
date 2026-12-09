@@ -118,10 +118,17 @@ describe('packed codemod tarball', () => {
 
   it('ships the dist entry files, the README, the LICENSE and the manifest', () => {
     const codemod = join(dir, 'node_modules/@monei-js/dynamodb-orm-codemod');
-    expect((readdirSync(codemod, {recursive: true}) as string[]).sort()).toEqual([
+    // Shared chunks carry a content hash in their name, so only the entry files are pinned.
+    const files = (readdirSync(codemod, {recursive: true}) as string[]).filter(
+      (f) => !/^dist\/src-[\w-]+\.c?js$/.test(f)
+    );
+    expect(files.sort()).toEqual([
       'LICENSE',
       'README.md',
       'dist',
+      'dist/bin.cjs',
+      'dist/bin.d.cts',
+      'dist/bin.d.ts',
       'dist/bin.js',
       'dist/index.cjs',
       'dist/index.d.cts',
