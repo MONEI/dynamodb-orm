@@ -17,7 +17,7 @@
   ],
   "homepage": "https://github.com/MONEI/dynamodb-orm#readme",
   "license": "MIT",
-  "author": "MONEI <support@monei.com>",
+  "author": "MONEI <support@monei.com> (https://monei.com)",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/MONEI/dynamodb-orm.git",
