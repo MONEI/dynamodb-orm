@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.bench/
+.equivalence-local/
+docs/plans/
+packages/dynamodb-orm/equivalence/local/summary.md

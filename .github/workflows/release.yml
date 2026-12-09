@@ -1,0 +1,52 @@
+name: Release
+
+# Publishes @monei-js/dynamodb-orm to npm when a tag v<version> is pushed.
+#
+# npm Trusted Publishing (OIDC): no npm token is stored in this repository.
+#   npmjs.com -> @monei-js/dynamodb-orm -> Settings -> Trusted Publisher -> GitHub Actions
+#   organization: MONEI, repository: dynamodb-orm, workflow: release.yml
+# The first publish is manual (a package must exist before a Trusted Publisher can be attached).
+# Every later publish goes through here.
+#
+# Provenance is requested only by the --provenance flag below, never by
+# publishConfig or .npmrc: a provenance default breaks local publishes.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  id-token: write # OIDC for npm Trusted Publishing + provenance
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      - name: Check the tag against the package version
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          MANIFEST="$(node -p "require('./packages/dynamodb-orm/package.json').version")"
+          if [ "$MANIFEST" != "$VERSION" ]; then
+            echo "tag version '$VERSION' != package.json version '$MANIFEST'" >&2
+            exit 1
+          fi
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm check:package
+      # pnpm pack rewrites `workspace:*`; npm publishes, because OIDC publishing broke in the pnpm 11 rewrite
+      # (pnpm/pnpm#11513) and npm is the client npm documents for Trusted Publishing.
+      - run: pnpm --filter @monei-js/dynamodb-orm pack --pack-destination "$RUNNER_TEMP/pkg"
+      - run: npm publish "$RUNNER_TEMP"/pkg/*.tgz --provenance --access public
