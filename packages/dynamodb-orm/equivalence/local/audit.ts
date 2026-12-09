@@ -42,11 +42,12 @@ function classOf(e: unknown): string {
   const name = e instanceof Error ? e.constructor?.name : undefined;
   return typeof name === 'string' && IDENTIFIER.test(name) ? name : 'Error';
 }
-// An AWS service error's name is the service's error code, so it tells a throttle from an expired token.
-const awsErrorOf = (e: unknown): string => {
-  const {$metadata, name} = (e ?? {}) as {$metadata?: unknown; name?: unknown};
-  return $metadata && typeof name === 'string' && IDENTIFIER.test(name) ? name : classOf(e);
-};
+/** A failed DynamoDB call. Its `code` is the service's error code, so it tells a throttle from an expired token. */
+class AwsCallError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+  }
+}
 
 // Node would print the message of an error no code awaits.
 let lateRejections = 0;
@@ -408,7 +409,10 @@ function save(entries: readonly Entry[], {complete}: {complete: boolean}): void 
     ...segments.reduce<Tally>((t, s) => (s ? addTally(t, s) : t), emptyTally()),
     ...(error && {error})
   }));
-  const progress = entries.map(({model, table, segments = []}) => ({model, table, segments}));
+  // A model with no segments yet starts from DescribeTable on a rerun.
+  const progress = entries
+    .filter(({segments}) => segments?.length)
+    .map(({model, table, segments}) => ({model, table, segments}));
   mkdirSync(OUT, {recursive: true});
   // A stop between the two calls leaves the last whole file.
   writeFileSync(`${FILE}.tmp`, JSON.stringify({complete, models, progress}, null, 2));
@@ -451,13 +455,23 @@ try {
   // A module namespace lists its exports by name.
   const models = [...new Set(Object.values(await import(MODELS)).filter(isLibModel))] as any[];
   const client = new DynamoDBClient({});
+  const send: typeof client.send = async (command: any) => {
+    try {
+      return await client.send(command);
+    } catch (e) {
+      const {$metadata, name} = (e ?? {}) as {$metadata?: unknown; name?: unknown};
+      throw new AwsCallError(
+        $metadata && typeof name === 'string' && IDENTIFIER.test(name) ? name : classOf(e)
+      );
+    }
+  };
 
   const scanSegment = async (M: any, segment: number, total: number, pacer: Pacer) => {
     const auditor = auditorOf(M);
     let ExclusiveStartKey: StoredItem | undefined;
     do {
       await pacer.wait();
-      const page = await client.send(
+      const page = await send(
         new ScanCommand({
           TableName: M.tableName,
           Segment: segment,
@@ -499,13 +513,17 @@ try {
 
   for (const M of models) {
     const kept = previous.find(
-      (p) => p.model === M.name && p.table === M.tableName && Array.isArray(p.segments)
+      (p) =>
+        p.model === M.name &&
+        p.table === M.tableName &&
+        Array.isArray(p.segments) &&
+        p.segments.length > 0
     );
     const entry: Entry = {model: M.name, table: M.tableName, segments: kept?.segments};
     entries.push(entry);
     try {
       if (def(unwrap(M.schema))?.type !== 'object') throw new TypeError('not a Zod object schema');
-      const {Table} = await client.send(new DescribeTableCommand({TableName: entry.table}));
+      const {Table} = await send(new DescribeTableCommand({TableName: entry.table}));
       const bytes = Table?.TableSizeBytes ?? 0;
       // DynamoDB updates both about every six hours.
       print(
@@ -518,7 +536,7 @@ try {
       );
       await scanTable(M, entry as Entry & {segments: Array<Tally | null>});
     } catch (e) {
-      entry.error = awsErrorOf(e);
+      entry.error = e instanceof AwsCallError ? e.code : classOf(e);
     }
     const segments = entry.segments ?? [];
     const rows = segments.reduce((n, s) => n + (s?.rows ?? 0), 0);
@@ -530,7 +548,9 @@ try {
   client.destroy();
   // A late rejection settles after its row's turn.
   await sleep(10);
-  const read = entries.filter((e) => !e.error && e.segments?.every(Boolean)).length;
+  const read = entries.filter(
+    (e) => !e.error && e.segments?.length && e.segments.every(Boolean)
+  ).length;
   const isComplete = read > 0 && read === models.length;
   save(entries, {complete: isComplete});
   if (lateRejections > 0) print(`late rejections of async checks: ${lateRejections}`);

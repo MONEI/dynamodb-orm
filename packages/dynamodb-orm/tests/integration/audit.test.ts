@@ -21,6 +21,8 @@ const OUTPUT = join(OUT, `audit-${STAGE}.json`);
 const TMP = mkdtempSync(join(tmpdir(), 'audit-'));
 const ACCOUNT = '000000000000';
 const TABLES = ['records', 'big', 'extra', 'resume'].map((t) => `${PROJECT}-${STAGE}-${t}`);
+// Created by a test, after a run that finds it missing.
+const ABSENT = `${PROJECT}-${STAGE}-absent`;
 const client = localClient();
 let sts: Server;
 let stsCalls = 0;
@@ -200,6 +202,7 @@ afterAll(async () => {
   rmSync(OUTPUT, {force: true});
   rmSync(TMP, {recursive: true, force: true});
   for (const t of TABLES) await deleteTable(client, t);
+  await deleteTable(client, ABSENT).catch(() => {});
   client.destroy();
   sts.close();
 });
@@ -329,6 +332,26 @@ describe('equivalence/local/audit.ts', {timeout: 60_000}, () => {
       ['big', 4, {done: 1, total: 1}, null]
     ]);
     expect(output).toContain('read 1 of 2 models');
+  });
+
+  it('reads on a rerun the table that a failed DescribeTable left unread', async () => {
+    expect((await audit('audit-missing.ts')).status).toBe(1);
+    await createTable(client, {
+      TableName: ABSENT,
+      BillingMode: 'PAY_PER_REQUEST',
+      KeySchema: [{AttributeName: 'id', KeyType: 'HASH'}],
+      AttributeDefinitions: [{AttributeName: 'id', AttributeType: 'S'}]
+    });
+    await put('absent', [{id: {S: 'SECRET-a1'}}]);
+    const {status, output} = await audit('audit-missing.ts');
+    expect(`${status} ${output}`).toBe(`0 ${output}`);
+    expect(output).toContain('resuming the unfinished audit');
+    // The big table's segment is kept from the first run.
+    expect(output.match(/segment \d+ of \d+ done/g)).toStrictEqual(['segment 1 of 1 done']);
+    expect(readOutput().models.map((m: any) => [m.model, m.rows, m.segments])).toStrictEqual([
+      ['absent', 1, {done: 1, total: 1}],
+      ['big', 4, {done: 1, total: 1}]
+    ]);
   });
 
   it('fails on a models module with no model', async () => {
