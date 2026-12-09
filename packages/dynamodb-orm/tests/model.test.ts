@@ -13,6 +13,7 @@ import {
   toJSON,
   transaction
 } from '../src/index.js';
+import {combine, rangeKey, storage} from '../src/zod/index.js';
 import {fixtureSchema} from './fixtures/standard-schema.js';
 
 const stub = (result: object = {}) => {
@@ -421,6 +422,65 @@ describe('clients and tables', () => {
       'sk',
       undefined
     ]);
+  });
+
+  it('exposes its schema and what it resolved, frozen, with no default from a function or of a Date', () => {
+    const item = z.object({
+      pk: z.string(),
+      sk: rangeKey(z.number()),
+      state: z.enum(['open', 'closed']).default('open'),
+      kind: z.literal('a').default('a'),
+      active: z.boolean().default(true),
+      token: z.string().default(() => 'generated'),
+      joined: combine(z.string(), ['pk', 'state'], '#'),
+      tags: z.set(z.string()).optional(),
+      counts: z.set(z.number()).optional(),
+      mixed: z.set(z.union([z.string(), z.number()])).optional(),
+      at: z.date().optional(),
+      meta: z
+        .object({
+          seen: storage(z.date(), 'seconds').optional(),
+          flag: z.boolean().default(false),
+          ids: z.set(z.string()).optional()
+        })
+        .optional(),
+      createdAt: z.date().default(() => new Date(0)),
+      updatedAt: z.number().optional()
+    });
+    const set = (stored: Record<string, unknown>) => stored;
+    const M = model('All', item, {
+      hashKey: 'pk',
+      indexes: {
+        state: {name: 'byState', rangeKey: 'sk', project: ['kind']},
+        kind: {type: 'local', project: false}
+      },
+      dates: {at: 'milliseconds'},
+      timestamps: {createdAt: {storage: 'seconds'}, updatedAt: {}},
+      defaultDateStorage: 'iso',
+      unknownKeys: 'dynamoose',
+      set
+    });
+    expect(M.schema).toBe(item);
+    expect(M.options).toStrictEqual({
+      hashKey: 'pk',
+      rangeKey: 'sk',
+      indexes: [
+        {name: 'byState', type: 'global', hashKey: 'state', rangeKey: 'sk', project: ['kind']},
+        {name: 'kindLocalIndex', type: 'local', hashKey: 'pk', rangeKey: 'kind', project: false}
+      ],
+      combine: {joined: {sources: ['pk', 'state'], separator: '#'}},
+      dates: {at: 'milliseconds', 'meta.seen': 'seconds', createdAt: 'seconds'},
+      sets: {tags: 'SS', counts: 'NS', mixed: null, 'meta.ids': 'SS'},
+      defaults: {state: 'open', kind: 'a', active: true, 'meta.flag': false},
+      timestamps: {
+        createdAt: {name: 'createdAt', kind: 'date', storage: 'seconds'},
+        updatedAt: {name: 'updatedAt', kind: 'number', storage: 'milliseconds'}
+      },
+      defaultDateStorage: 'iso',
+      unknownKeys: 'dynamoose'
+    });
+    expect(Object.isFrozen(M.options.indexes[0]!.project)).toBe(true);
+    expect(M.options).toBe(M.options);
   });
 });
 

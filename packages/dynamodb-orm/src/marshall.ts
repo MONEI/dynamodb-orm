@@ -4,14 +4,19 @@ import {formatPath} from './expression/paths.js';
 export type DateStorage = 'iso' | 'milliseconds' | 'seconds';
 export type PathSegment = string | number;
 
+/** Why a stored item cannot be read. A tool that must not print the message (it can quote a stored value) reads this. */
+export type MarshallErrorCode = 'unreadableNumber' | 'unsupportedType' | 'protoKey';
+
 export class MarshallError extends Error {
   override readonly name = 'MarshallError';
   readonly reason: string;
+  readonly code?: MarshallErrorCode;
   readonly path: PathSegment[] = [];
 
-  constructor(reason: string) {
+  constructor(reason: string, code?: MarshallErrorCode) {
     super(reason);
     this.reason = reason;
+    if (code) this.code = code;
   }
 }
 
@@ -28,7 +33,7 @@ function at(e: unknown, segment: PathSegment): unknown {
 export function guardKey(key: string): void {
   // An own "__proto__" key cannot be assigned to a plain object; it would replace its prototype.
   if (key === '__proto__')
-    throw new MarshallError('the attribute name "__proto__" is not supported');
+    throw new MarshallError('the attribute name "__proto__" is not supported', 'protoKey');
 }
 
 function toN(n: number): string {
@@ -152,7 +157,10 @@ function fromN(s: string): number | bigint {
   try {
     return BigInt(s);
   } catch {
-    throw new MarshallError(`the stored number ${s} cannot be read without losing precision`);
+    throw new MarshallError(
+      `the stored number ${s} cannot be read without losing precision`,
+      'unreadableNumber'
+    );
   }
 }
 
@@ -196,5 +204,8 @@ export function unmarshallValue(av: AttributeValue): unknown {
   if (av.NS !== undefined) return new Set(av.NS.map(fromN));
   if (av.B !== undefined) return toBuffer(av.B);
   if (av.BS !== undefined) return new Set(av.BS.map(toBuffer));
-  throw new MarshallError(`unsupported attribute value with keys [${Object.keys(av).join(', ')}]`);
+  throw new MarshallError(
+    `unsupported attribute value with keys [${Object.keys(av).join(', ')}]`,
+    'unsupportedType'
+  );
 }

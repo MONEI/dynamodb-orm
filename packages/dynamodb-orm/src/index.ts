@@ -2,13 +2,17 @@ export {getClient, setClient, setDefaults} from './client.js';
 export {converter, toJSON} from './compat.js';
 export {Condition} from './condition.js';
 export {ConfigError, ExpressionError, isConditionalCheckFailed, ValidationError} from './errors.js';
-export {type DateStorage, MarshallError} from './marshall.js';
+export {type DateStorage, MarshallError, type MarshallErrorCode} from './marshall.js';
 export {type Model, model} from './model.js';
 export type {
   CombineDefinition,
   IndexDefinition,
   IndexType,
   ModelOptions,
+  ResolvedIndex,
+  ResolvedOptions,
+  ResolvedTimestamp,
+  SetType,
   TimestampDefinition,
   Timestamps,
   UnknownKeys

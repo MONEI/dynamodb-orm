@@ -76,3 +76,48 @@ export interface ModelOptions<Item = Record<string, unknown>> {
    */
   unknownKeys?: UnknownKeys;
 }
+
+/** The stored type of a Set: `null` when the schema allows more than one, or none it can name. */
+export type SetType = 'SS' | 'NS' | null;
+
+export interface ResolvedIndex {
+  name: string;
+  type: IndexType;
+  hashKey: string;
+  rangeKey?: string;
+  project: boolean | readonly string[];
+}
+
+export interface ResolvedTimestamp {
+  name: string;
+  /** A `number` timestamp is stored in milliseconds and read back as a number. */
+  kind: 'date' | 'number';
+  storage: DateStorage;
+}
+
+/**
+ * What `model()` resolved from the options and the schema's marks: plain data, deeply frozen. Paths are dot paths
+ * through plain objects.
+ */
+export interface ResolvedOptions {
+  readonly hashKey: string;
+  readonly rangeKey?: string;
+  readonly indexes: readonly Readonly<ResolvedIndex>[];
+  readonly combine: Readonly<
+    Record<string, {readonly sources: readonly string[]; readonly separator: string}>
+  >;
+  /** The storage of every Date path, timestamps included. */
+  readonly dates: Readonly<Record<string, DateStorage>>;
+  readonly sets: Readonly<Record<string, SetType>>;
+  /**
+   * The default of each boolean, enum or literal field. A default of any other type can come from the clock or an
+   * id generator, so it is left out.
+   */
+  readonly defaults: Readonly<Record<string, unknown>>;
+  readonly timestamps: {
+    readonly createdAt?: Readonly<ResolvedTimestamp>;
+    readonly updatedAt?: Readonly<ResolvedTimestamp>;
+  };
+  readonly defaultDateStorage: DateStorage;
+  readonly unknownKeys: UnknownKeys;
+}

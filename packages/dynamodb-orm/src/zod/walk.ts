@@ -2,7 +2,7 @@ import type {$ZodType} from 'zod/v4/core';
 import {ConfigError} from '../errors.js';
 import {formatPath} from '../expression/paths.js';
 import type {DateStorage, PathSegment as Segment} from '../marshall.js';
-import type {CombineDefinition, IndexDefinition, UnknownKeys} from '../options.js';
+import type {CombineDefinition, IndexDefinition, SetType, UnknownKeys} from '../options.js';
 import type {StandardResult, StandardSchema} from '../types.js';
 
 /**
@@ -69,6 +69,8 @@ export interface SchemaAdapter {
   /** The DynamoDB scalar type a key attribute at `path` has, when the schema gives exactly one. */
   keyType(path: readonly Segment[]): 'S' | 'N' | undefined;
   describe(): Shape;
+  /** The Set paths and the static defaults, by dot path through plain objects (see `ResolvedOptions`). */
+  describeFields(): {sets: Record<string, SetType>; defaults: Record<string, unknown>};
 }
 
 // The def shape differs per Zod type; this walker reads only the documented fields of each.
@@ -258,6 +260,41 @@ const scalarKinds = (s: $ZodType): string[] => {
   const d = def(unwrap(s));
   return d.type === 'union' ? d.options.flatMap(scalarKinds) : [kindOf(s)];
 };
+
+// A default of these types cannot come from the clock or an id generator, so its value is safe to report.
+const STATIC_DEFAULT_TYPES: ReadonlySet<string> = new Set(['boolean', 'enum', 'literal']);
+
+function describeFields(
+  schema: $ZodType,
+  prefix: string,
+  out: {sets: Record<string, SetType>; defaults: Record<string, unknown>}
+): void {
+  const d = def(unwrap(schema));
+  if (d.type !== 'object') return;
+  for (const [key, field] of Object.entries<$ZodType>(d.shape)) {
+    const path = prefix + key;
+    let layer = field;
+    while (WRAPPERS.has(def(layer).type) && def(layer).type !== 'default')
+      layer = def(layer).innerType;
+    const inner = def(unwrap(field));
+    // The type is checked first: reading `defaultValue` calls a default function.
+    if (def(layer).type === 'default' && STATIC_DEFAULT_TYPES.has(inner.type))
+      out.defaults[path] = def(layer).defaultValue;
+    if (inner.type === 'set') {
+      const kinds = new Set(scalarKinds(inner.valueType));
+      const [kind] = kinds;
+      out.sets[path] =
+        kinds.size !== 1
+          ? null
+          : kind === 'string'
+            ? 'SS'
+            : kind === 'number' || kind === 'bigint'
+              ? 'NS'
+              : null;
+    }
+    describeFields(field, `${path}.`, out);
+  }
+}
 
 // A Zod→dynamoose converter: a record, any or custom field adds its parent to saveUnknown, looking through these wrappers only.
 function opensParent(s: $ZodType): boolean {
@@ -524,6 +561,11 @@ export function zodAdapter(standard: StandardSchema, unknownKeys: UnknownKeys): 
       if (kinds.size !== 1) return undefined;
       return kind === 'string' ? 'S' : kind === 'number' || kind === 'bigint' ? 'N' : undefined;
     },
-    describe: () => describe(schema, unknownKeys)
+    describe: () => describe(schema, unknownKeys),
+    describeFields() {
+      const out = {sets: {}, defaults: {}};
+      describeFields(schema, '', out);
+      return out;
+    }
   };
 }

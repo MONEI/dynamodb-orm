@@ -158,17 +158,24 @@ describe('unmarshallValue', () => {
   });
 
   it('rejects a large stored number that is not an integer', () => {
-    expect(() => unmarshallValue({N: '1e21'})).toThrow(MarshallError);
+    expect(() => unmarshallValue({N: '1e21'})).toThrow(
+      expect.objectContaining({name: 'MarshallError', code: 'unreadableNumber'})
+    );
   });
 
   it('rejects an unsupported attribute value with its path', () => {
     expect(() => unmarshallItem(JSON.parse('{"a": {"L": [{}]}}'))).toThrow(
-      'unsupported attribute value with keys [] at a[0]'
+      expect.objectContaining({
+        message: 'unsupported attribute value with keys [] at a[0]',
+        code: 'unsupportedType'
+      })
     );
   });
 
   it('rejects a stored "__proto__" attribute instead of replacing the prototype', () => {
     const stored = JSON.parse('{"__proto__": {"M": {"x": {"N": "1"}}}}');
-    expect(() => unmarshallItem(stored)).toThrow(MarshallError);
+    expect(() => unmarshallItem(stored)).toThrow(
+      expect.objectContaining({name: 'MarshallError', code: 'protoKey'})
+    );
   });
 });
