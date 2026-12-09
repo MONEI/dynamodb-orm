@@ -19,7 +19,7 @@ import {ConfigError, ExpressionError, isConditionalCheckFailed} from './errors.j
 import {compileCondition, type ExpressionInput} from './expression/compile.js';
 import type {ConditionNode} from './expression/condition-ast.js';
 import {isPlainObject, marshallValue} from './marshall.js';
-import type {ModelOptions} from './options.js';
+import type {ModelOptions, ResolvedOptions} from './options.js';
 import {deepCopy, fromStoredItem, toStoredItem, withDefaults, withToJSON} from './pipeline.js';
 import {compilePlan, type IndexPlan, type Plan, resolveMetadata} from './plan.js';
 import {type ModelContext, Retriever} from './query.js';
@@ -69,6 +69,10 @@ export interface Model<Name extends string = string, T extends Types = Types> {
   readonly tableName: string;
   readonly hashKey: T['hash'];
   readonly rangeKey: [T['range']] extends [never] ? undefined : T['range'];
+  /** The schema passed to `model()`. */
+  readonly schema: StandardSchema;
+  /** What `model()` resolved from the options and the schema's marks. Built on first read. It calls no default. */
+  readonly options: ResolvedOptions;
 
   get(
     key: Key<T>,
@@ -205,6 +209,45 @@ const onFailure = (opts: ConditionFailureOptions) =>
   opts.returnValuesOnConditionCheckFailure
     ? {ReturnValuesOnConditionCheckFailure: opts.returnValuesOnConditionCheckFailure}
     : undefined;
+
+function deepFreeze<T>(value: T): T {
+  if (typeof value === 'object' && value !== null) {
+    for (const v of Object.values(value)) deepFreeze(v);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function resolveOptions(p: Plan): ResolvedOptions {
+  const {createdAt, updatedAt} = p.timestamps;
+  const timestamp = (ts: NonNullable<typeof createdAt>) => ({
+    name: ts.name,
+    kind: ts.kind,
+    storage: ts.storage
+  });
+  return deepFreeze({
+    hashKey: p.key.hash,
+    ...(p.key.range !== undefined && {rangeKey: p.key.range}),
+    indexes: p.indexes.map((i) => ({
+      name: i.name,
+      type: i.type,
+      hashKey: i.hash,
+      ...(i.range !== undefined && {rangeKey: i.range}),
+      project: Array.isArray(i.project) ? [...i.project] : i.project
+    })),
+    combine: Object.fromEntries(
+      p.combine.map((c) => [c.target, {sources: [...c.sources], separator: c.separator}])
+    ),
+    dates: Object.fromEntries(p.datePaths),
+    ...(p.adapter ? p.adapter.describeFields() : {sets: {}, defaults: []}),
+    timestamps: {
+      ...(createdAt && {createdAt: timestamp(createdAt)}),
+      ...(updatedAt && {updatedAt: timestamp(updatedAt)})
+    },
+    defaultDateStorage: p.defaultDateStorage,
+    unknownKeys: p.unknownKeys
+  });
+}
 
 const projection = (project: IndexPlan['project']): Projection =>
   project === true
@@ -375,6 +418,12 @@ export function model(
     writable: true
   });
   Object.defineProperty(Model, 'tableName', {get: tableName, enumerable: true});
+  let resolved: ResolvedOptions | undefined;
+  Object.defineProperty(Model, 'schema', {value: schema, enumerable: true});
+  Object.defineProperty(Model, 'options', {
+    get: () => (resolved ??= resolveOptions(plan())),
+    enumerable: true
+  });
   Object.assign(Model, {
     hashKey: hash,
     rangeKey: range,

@@ -119,6 +119,7 @@ file's path and new text), `todos` (`file`, `line`, `message`) and `sdkImports`.
 | `M.table().name`                                       | `M.tableName`                                                                  |
 | `M.table().hashKey`, `M.table().rangeKey`              | `M.hashKey`, `M.rangeKey` (attribute names)                                    |
 | `M.table().create({return: 'request'})`                | `M.createTableInput()` (on-demand billing)                                     |
+| `schema.getIndexes(M)`, `schema.attributes()`          | `M.schema`; `M.options`: keys, indexes, Date, Set and default paths            |
 | `new dynamoose.Condition(…)` passed to a model         | `M.condition()…`, typed from the schema                                        |
 | `InstanceType<typeof dynamoose.Condition>`             | `Condition`                                                                    |
 | `e instanceof ConditionalCheckFailedException`         | `isConditionalCheckFailed(e)`                                                  |
@@ -393,7 +394,7 @@ await Promise.all(ids.map(Account.mustGet)); // methods are bound to the model
 - `extend()` adds the methods to the model and returns the same model.
 - Each method is bound to the model, so you can pass it as a callback.
 - A later `extend()` replaces a method an earlier one added, as `methods.set` does. A built-in name (`get`,
-  `query`, …) throws a `ConfigError`.
+  `query`, …) throws a `ConfigError`. `schema` and `options` are built-in names too.
 - A method is called as written. It gets no callback argument, and a synchronous method is not wrapped in a
   Promise.
 
@@ -492,7 +493,9 @@ dynamodb-orm throws where dynamoose skipped, warned or sent a bad request.
   `Expected n to be of type number, instead found type string.`), though the wrong type is a `ValidationError`,
   not dynamoose's `TypeMismatch`. Any other issue has the schema's message and the path. A bad model definition is a `ConfigError`, and so is a key, condition or query value whose
   field has an async check or transform, or one that throws (thrown by the first call that parses it). A bad path, update,
-  condition, key or batch is an `ExpressionError`. A value that cannot be stored is a `MarshallError`.
+  condition, key or batch is an `ExpressionError`. A value that cannot be stored is a `MarshallError`. A
+  `MarshallError` thrown while a stored item is read carries a `code`: `unreadableNumber`, `unsupportedType` or
+  `protoKey`. Its message can quote a stored value; the `code` does not.
   `update(item)` with an argument that is not an object throws a `TypeError`. SDK errors are re-thrown
   unchanged.
 

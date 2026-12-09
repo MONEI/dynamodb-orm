@@ -45,6 +45,9 @@ describe('extend()', () => {
     expect(() => M.extend({bind: () => 1, call: () => 1} as never)).toThrow(
       "extend() on 'Items' would replace bind, call"
     );
+    expect(() => M.extend({schema: 1, options: 1} as never)).toThrow(
+      "extend() on 'Items' would replace schema, options"
+    );
   });
 
   it('replaces a method added by an earlier extend(), as dynamoose methods.set does', () => {

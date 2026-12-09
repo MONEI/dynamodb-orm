@@ -13,6 +13,7 @@ import {
   toJSON,
   transaction
 } from '../src/index.js';
+import {combine, rangeKey, storage} from '../src/zod/index.js';
 import {fixtureSchema} from './fixtures/standard-schema.js';
 
 const stub = (result: object = {}) => {
@@ -421,6 +422,115 @@ describe('clients and tables', () => {
       'sk',
       undefined
     ]);
+  });
+
+  it('exposes its schema and what it resolved, frozen: default paths only, and no default called', () => {
+    let calls = 0;
+    const item = z.object({
+      pk: z.string(),
+      sk: rangeKey(z.number()),
+      state: z.enum(['open', 'closed']).default('open'),
+      kind: z.literal('a').default('a'),
+      active: z.boolean().default(() => {
+        calls += 1;
+        return true;
+      }),
+      count: z.number().default(0),
+      token: z.string().prefault('generated'),
+      total: z
+        .number()
+        .default(1)
+        .transform((n) => n * 100),
+      piped: z
+        .object({a: z.string().default('x')})
+        .pipe(z.object({a: z.string(), b: z.number().default(1)})),
+      joined: combine(z.string(), ['pk', 'state'], '#'),
+      tags: z.set(z.string()).optional(),
+      counts: z.set(z.number()).optional(),
+      bins: z.set(z.instanceof(Uint8Array)).optional(),
+      mixed: z.set(z.union([z.string(), z.number()])).optional(),
+      at: z.date().optional(),
+      meta: z
+        .object({
+          seen: storage(z.date(), 'seconds').optional(),
+          flag: z.boolean().default(false),
+          ids: z.set(z.string()).optional()
+        })
+        .optional(),
+      lines: z.array(z.object({qty: z.number().default(1), codes: z.set(z.string()).optional()})),
+      createdAt: z.date().default(() => new Date()),
+      updatedAt: z.number().optional()
+    });
+    const set = (stored: Record<string, unknown>) => stored;
+    const M = model('All', item, {
+      hashKey: 'pk',
+      indexes: {
+        state: {name: 'byState', rangeKey: 'sk', project: ['kind']},
+        kind: {type: 'local', project: false}
+      },
+      dates: {at: 'milliseconds'},
+      timestamps: {createdAt: {storage: 'seconds'}, updatedAt: {}},
+      defaultDateStorage: 'iso',
+      unknownKeys: 'dynamoose',
+      set
+    });
+    expect(M.schema).toBe(item);
+    expect(M.options).toStrictEqual({
+      hashKey: 'pk',
+      rangeKey: 'sk',
+      indexes: [
+        {name: 'byState', type: 'global', hashKey: 'state', rangeKey: 'sk', project: ['kind']},
+        {name: 'kindLocalIndex', type: 'local', hashKey: 'pk', rangeKey: 'kind', project: false}
+      ],
+      combine: {joined: {sources: ['pk', 'state'], separator: '#'}},
+      dates: {at: 'milliseconds', 'meta.seen': 'seconds', createdAt: 'seconds'},
+      sets: {
+        tags: 'SS',
+        counts: 'NS',
+        bins: 'BS',
+        mixed: null,
+        'meta.ids': 'SS',
+        'lines[].codes': 'SS'
+      },
+      defaults: [
+        'state',
+        'kind',
+        'active',
+        'count',
+        'token',
+        'total',
+        'piped.a',
+        'piped.b',
+        'meta.flag',
+        'lines[].qty',
+        'createdAt'
+      ],
+      timestamps: {
+        createdAt: {name: 'createdAt', kind: 'date', storage: 'seconds'},
+        updatedAt: {name: 'updatedAt', kind: 'number', storage: 'milliseconds'}
+      },
+      defaultDateStorage: 'iso',
+      unknownKeys: 'dynamoose'
+    });
+    expect(calls).toBe(0);
+    expect(Object.isFrozen(M.options.indexes[0]!.project)).toBe(true);
+    expect(M.options).toBe(M.options);
+  });
+
+  it('resolves the options of a minimal Zod model and of a non-Zod schema', () => {
+    const empty = {
+      hashKey: 'id',
+      indexes: [],
+      combine: {},
+      dates: {},
+      sets: {},
+      defaults: [],
+      timestamps: {},
+      defaultDateStorage: 'milliseconds',
+      unknownKeys: 'zod'
+    };
+    expect(model('Min', z.object({id: z.string()}), {hashKey: 'id'}).options).toStrictEqual(empty);
+    expect(model('F', fixtureSchema, {hashKey: 'id'}).options).toStrictEqual(empty);
   });
 });
 

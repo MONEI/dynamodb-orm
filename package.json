@@ -17,6 +17,7 @@
     "check:package": "pnpm -r build && pnpm -r check:package",
     "equivalence:local": "pnpm --filter @monei-js/dynamodb-orm equivalence:local",
     "equivalence:sample": "pnpm --filter @monei-js/dynamodb-orm equivalence:sample",
+    "equivalence:audit": "pnpm --filter @monei-js/dynamodb-orm equivalence:audit",
     "bench": "pnpm --filter @monei-js/dynamodb-orm bench",
     "test:bench": "pnpm --filter @monei-js/dynamodb-orm test:bench"
   },

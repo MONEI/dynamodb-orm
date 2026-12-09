@@ -2,6 +2,24 @@
 
 All notable changes to `@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm-codemod` are recorded here.
 
+## dynamodb-orm 0.2.0
+
+- A model exposes `schema` and `options`, read-only: what `model()` resolved (keys, indexes, combine, the storage
+  of each Date path, Set paths with their stored type, the paths of defaults, timestamps, unknown keys).
+  `options` is frozen plain data, built on first read; `schema` is the Zod schema as given. `extend()` refuses the two names as methods now.
+- `options.sets` gives `SS`, `NS` or `BS` for each Set path, and `null` for a Set whose element type is unknown or
+  mixed. `options.defaults` lists the path of each `.default()` and `.prefault()`, also one under a transform,
+  but no value: to read a default calls it. Both go into list elements as `items[]`.
+- A `MarshallError` thrown while a stored item is read carries a `code`: `unreadableNumber`, `unsupportedType` or
+  `protoKey`.
+- Types `ResolvedOptions`, `ResolvedIndex`, `ResolvedTimestamp`, `SetType` and `MarshallErrorCode`.
+- Repo scripts only, not in the package: the local equivalence mode (`pnpm equivalence:local`) takes dynamoose
+  models only on the old side; `EQUIVALENCE_ALLOW_LIB_OLD_SIDE=1` lets tests put models of this lib there. It fails
+  a pair whose table DynamoDB Local already holds; `EQUIVALENCE_DROP_LOCAL_TABLES=1` drops that table first. The
+  key of a refused write in `EQUIVALENCE_REASONS` names the error of each side (`<old>/<new>`), and
+  `<model>:<step>:uncompared` excuses a consumer step that compares no write. A write both sides accept must
+  store equal items and return equal values.
+
 ## codemod 0.1.1
 
 The first release of `@monei-js/dynamodb-orm-codemod` (bin `dynamodb-orm-codemod`).
