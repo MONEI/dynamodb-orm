@@ -15,6 +15,7 @@ import {randomUUID} from 'node:crypto';
 import {unmarshallItem} from '../../src/marshall.js';
 import {difference} from '../comparator.js';
 import {clone, scan} from '../harness.js';
+import {isLibModel} from './shared.js';
 
 type StoredItem = Record<string, AttributeValue>;
 type Item = Record<string, unknown>;
@@ -42,8 +43,6 @@ export interface Side {
 
 export const isDynamooseModel = (v: any): boolean =>
   typeof v === 'function' && Boolean(v.Model) && typeof v.table === 'function';
-export const isLibModel = (v: any): boolean =>
-  typeof v === 'function' && typeof v.tableName === 'string' && typeof v.fromStored === 'function';
 
 const plain = (item: unknown) => (item === undefined ? undefined : ({...(item as object)} as Item));
 

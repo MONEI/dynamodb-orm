@@ -16,6 +16,7 @@ import {readFileSync, writeFileSync} from 'node:fs';
 import {basename, dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {checkAccount} from './account.js';
+import {fail, isPresent} from './shared.js';
 
 type StoredItem = Record<string, AttributeValue>;
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../.equivalence-local');
@@ -29,11 +30,6 @@ const RUN = MANIFEST_ARG
       .replace(/^manifest/, '')
       .replace(/\.json$/, '')
   : '';
-
-function fail(message: string): never {
-  console.error(`equivalence:sample: ${message}`);
-  process.exit(1);
-}
 
 const manifest: {stage?: string; models?: Array<{name: string; table: string; paths: string[]}>} =
   JSON.parse(readFileSync(MANIFEST, 'utf8'));
@@ -60,18 +56,12 @@ async function scan(input: ScanCommandInput, pages: number, want: number): Promi
   return items.slice(0, want);
 }
 
-function present(item: StoredItem, path: string): boolean {
-  let value: AttributeValue | undefined = {M: item};
-  for (const seg of path.split('.')) value = value?.M?.[seg];
-  return value !== undefined;
-}
-
 const samples: Record<string, StoredItem[]> = {};
 for (const {name, table, paths} of manifest.models) {
   try {
     // Pages until SAMPLE_SIZE items or the table's end.
     const items = await scan({TableName: table, Limit: SIZE}, Infinity, SIZE);
-    for (const path of paths.filter((p) => !items.some((i) => present(i, p)))) {
+    for (const path of paths.filter((p) => !items.some((i) => isPresent(i, p)))) {
       const segments = path.split('.');
       const names = Object.fromEntries(segments.map((s, i) => [`#p${i}`, s]));
       const found = await scan(

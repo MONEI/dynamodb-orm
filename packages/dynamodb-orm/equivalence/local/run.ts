@@ -26,12 +26,7 @@ import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {basename, dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-
-const required = (name: string) => process.env[name] ?? fail(`set ${name}`);
-function fail(message: string): never {
-  console.error(`equivalence:local: ${message}`);
-  process.exit(1);
-}
+import {fail, isLibModel, isPresent, required} from './shared.js';
 
 // Only sample.ts reads AWS; the stage names the tables the manifest lists for it.
 const STAGE = process.env.EQUIVALENCE_STAGE ?? 'dev';
@@ -78,7 +73,7 @@ const PARALLEL = 4;
 const {ListTablesCommand} = await import('@aws-sdk/client-dynamodb');
 const {createTable, deleteTable, localClient, uniqueTableName} =
   await import('../../tests/integration/setup.js');
-const {isDynamooseModel, isLibModel, runPair, sideOf} = await import('./bridge.js');
+const {isDynamooseModel, runPair, sideOf} = await import('./bridge.js');
 type Side = import('./bridge.js').Side;
 type ConsumerStep = import('./bridge.js').ConsumerStep;
 type PairResult = import('./bridge.js').PairResult;
@@ -208,12 +203,6 @@ try {
   process.exit(2);
 }
 
-function present(item: StoredItem, path: string): boolean {
-  let value: import('@aws-sdk/client-dynamodb').AttributeValue | undefined = {M: item};
-  for (const seg of path.split('.')) value = value?.M?.[seg];
-  return value !== undefined;
-}
-
 interface Result extends Partial<PairResult> {
   name: string;
   table: string;
@@ -233,7 +222,7 @@ async function runEntry(entry: Entry): Promise<Result> {
     items: items.length,
     // A model with no sample is one gap, not one per path.
     uncovered: (items.length === 0 ? [] : entry.paths)
-      .filter((p) => !items.some((item) => present(item, p)))
+      .filter((p) => !items.some((item) => isPresent(item, p)))
       .map((path) => ({
         path,
         ...(reasons[`${entry.name}:${path}`] && {reason: reasons[`${entry.name}:${path}`]})
