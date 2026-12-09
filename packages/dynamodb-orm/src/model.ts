@@ -239,7 +239,7 @@ function resolveOptions(p: Plan): ResolvedOptions {
       p.combine.map((c) => [c.target, {sources: [...c.sources], separator: c.separator}])
     ),
     dates: Object.fromEntries(p.datePaths),
-    ...(p.adapter ? p.adapter.describeFields() : {sets: {}, defaults: {}}),
+    ...(p.adapter ? p.adapter.describeFields() : {sets: {}, defaults: []}),
     timestamps: {
       ...(createdAt && {createdAt: timestamp(createdAt)}),
       ...(updatedAt && {updatedAt: timestamp(updatedAt)})

@@ -69,8 +69,8 @@ export interface SchemaAdapter {
   /** The DynamoDB scalar type a key attribute at `path` has, when the schema gives exactly one. */
   keyType(path: readonly Segment[]): 'S' | 'N' | undefined;
   describe(): Shape;
-  /** The Set paths and the static defaults, by dot path through plain objects (see `ResolvedOptions`). */
-  describeFields(): {sets: Record<string, SetType>; defaults: Record<string, unknown>};
+  /** The Set paths and the default paths (see `ResolvedOptions`). */
+  describeFields(): {sets: Record<string, SetType>; defaults: string[]};
 }
 
 // The def shape differs per Zod type; this walker reads only the documented fields of each.
@@ -256,43 +256,62 @@ function kindOf(s: $ZodType): string {
   return d.type === 'template_literal' ? 'string' : d.type;
 }
 
-const scalarKinds = (s: $ZodType): string[] => {
-  const d = def(unwrap(s));
-  return d.type === 'union' ? d.options.flatMap(scalarKinds) : [kindOf(s)];
+// `z.instanceof(Uint8Array)`, or of a subclass such as `Buffer`.
+const isBytes = (s: $ZodType): boolean => {
+  const c = (s._zod as Def).bag?.Class;
+  return typeof c === 'function' && (c === Uint8Array || c.prototype instanceof Uint8Array);
 };
 
-// A default of these types cannot come from the clock or an id generator, so its value is safe to report.
-const STATIC_DEFAULT_TYPES: ReadonlySet<string> = new Set(['boolean', 'enum', 'literal']);
+const scalarOptions = (s: $ZodType): $ZodType[] => {
+  const u = unwrap(s);
+  return def(u).type === 'union' ? def(u).options.flatMap(scalarOptions) : [u];
+};
 
-function describeFields(
-  schema: $ZodType,
-  prefix: string,
-  out: {sets: Record<string, SetType>; defaults: Record<string, unknown>}
-): void {
+/** The DynamoDB scalar type that every value of `s` is stored as. `undefined` for none or more than one. */
+function storedScalarOf(s: $ZodType): 'S' | 'N' | 'B' | undefined {
+  const types = new Set(
+    scalarOptions(s).map((o) => {
+      if (isBytes(o)) return 'B';
+      const kind = kindOf(o);
+      return kind === 'string' ? 'S' : kind === 'number' || kind === 'bigint' ? 'N' : undefined;
+    })
+  );
+  const [type] = types;
+  return types.size === 1 ? type : undefined;
+}
+
+const SET_TYPES = {S: 'SS', N: 'NS', B: 'BS'} as const;
+
+type Fields = {sets: Record<string, SetType>; defaults: Set<string>};
+
+// A write stores the value of a `.prefault()` too: Zod puts it in before the parse. Reads no default value.
+function hasDefault(s: $ZodType): boolean {
+  for (;;) {
+    const d = def(s);
+    if (d.type === 'default' || d.type === 'prefault') return true;
+    if (WRAPPERS.has(d.type)) s = d.innerType;
+    else if (d.type === 'pipe') return hasDefault(d.in) || hasDefault(d.out);
+    else return false;
+  }
+}
+
+// Children come from both ends of a pipe: the input end gets the defaults of a write, the output end is stored.
+function describeFields(schema: $ZodType, path: string, out: Fields): void {
+  const add = (child: $ZodType, at: string) => {
+    if (hasDefault(child)) out.defaults.add(at);
+    describeFields(child, at, out);
+  };
+  for (const end of new Set([inputEnd(schema), unwrap(schema)])) {
+    const d = def(end);
+    if (d.type === 'object')
+      for (const [key, field] of Object.entries<$ZodType>(d.shape))
+        add(field, path === '' ? key : `${path}.${key}`);
+    else if (d.type === 'array') add(d.element, `${path}[]`);
+  }
   const d = def(unwrap(schema));
-  if (d.type !== 'object') return;
-  for (const [key, field] of Object.entries<$ZodType>(d.shape)) {
-    const path = prefix + key;
-    let layer = field;
-    while (WRAPPERS.has(def(layer).type) && def(layer).type !== 'default')
-      layer = def(layer).innerType;
-    const inner = def(unwrap(field));
-    // The type is checked first: reading `defaultValue` calls a default function.
-    if (def(layer).type === 'default' && STATIC_DEFAULT_TYPES.has(inner.type))
-      out.defaults[path] = def(layer).defaultValue;
-    if (inner.type === 'set') {
-      const kinds = new Set(scalarKinds(inner.valueType));
-      const [kind] = kinds;
-      out.sets[path] =
-        kinds.size !== 1
-          ? null
-          : kind === 'string'
-            ? 'SS'
-            : kind === 'number' || kind === 'bigint'
-              ? 'NS'
-              : null;
-    }
-    describeFields(field, `${path}.`, out);
+  if (d.type === 'set') {
+    const type = storedScalarOf(d.valueType);
+    out.sets[path] = type ? SET_TYPES[type] : null;
   }
 }
 
@@ -556,16 +575,16 @@ export function zodAdapter(standard: StandardSchema, unknownKeys: UnknownKeys): 
       return false;
     },
     keyType(path) {
-      const kinds = new Set(candidates(path).flatMap(scalarKinds));
-      const [kind] = kinds;
-      if (kinds.size !== 1) return undefined;
-      return kind === 'string' ? 'S' : kind === 'number' || kind === 'bigint' ? 'N' : undefined;
+      const types = new Set(candidates(path).map(storedScalarOf));
+      const [type] = types;
+      // A bytes key (B) is not supported.
+      return types.size === 1 && type !== 'B' ? type : undefined;
     },
     describe: () => describe(schema, unknownKeys),
     describeFields() {
-      const out = {sets: {}, defaults: {}};
+      const out: Fields = {sets: {}, defaults: new Set()};
       describeFields(schema, '', out);
-      return out;
+      return {sets: out.sets, defaults: [...out.defaults]};
     }
   };
 }

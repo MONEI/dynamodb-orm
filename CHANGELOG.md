@@ -5,9 +5,11 @@ All notable changes to `@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm-code
 ## dynamodb-orm 0.2.0
 
 - A model exposes `schema` and `options`, read-only: what `model()` resolved (keys, indexes, combine, the storage
-  of each Date path, Set paths with their stored type, the defaults of boolean, enum and literal fields,
-  timestamps, unknown keys), as frozen plain data, built on first read. `extend()` refuses the two names as
-  methods now.
+  of each Date path, Set paths with their stored type, the paths of defaults, timestamps, unknown keys), as
+  frozen plain data, built on first read. `extend()` refuses the two names as methods now.
+- `options.sets` gives `SS`, `NS` or `BS` for each Set path, and `null` for a Set whose element type is unknown or
+  mixed. `options.defaults` lists the path of each `.default()` and `.prefault()`, also one under a transform,
+  but no value: to read a default calls it. Both go into list elements as `items[]`.
 - A `MarshallError` thrown while a stored item is read carries a `code`: `unreadableNumber`, `unsupportedType` or
   `protoKey`.
 - Types `ResolvedOptions`, `ResolvedIndex`, `ResolvedTimestamp`, `SetType` and `MarshallErrorCode`.

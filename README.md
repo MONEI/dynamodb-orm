@@ -211,11 +211,12 @@ the region and credentials from the environment.
   `batchGet`, `batchPut`, `batchDelete`, `condition()`, `fromStored(raw)`, `withDefaults(item)`,
   `createTableInput()` and `extend(methods)`. Read-only: `name`, `tableName`, `hashKey`, `rangeKey`, `schema`
   and `options`, what `model()` resolved (keys, indexes, combine, the storage of each Date path, Set paths with
-  their stored type, the defaults of boolean, enum and literal fields, timestamps, unknown keys).
+  their stored type, the paths of defaults, timestamps, unknown keys).
 - `M.transaction.create`, `update`, `delete` and `condition` build the entries of `transaction([...])`.
 - `setClient`, `getClient`, `setDefaults({prefix, suffix})`, `Condition`, `ifNotExists`,
   `isConditionalCheckFailed`, `orm` (the spy target for `transaction()`), and the errors `ConfigError`,
-  `ExpressionError`, `ValidationError` and `MarshallError`.
+  `ExpressionError`, `ValidationError` and `MarshallError`. A `MarshallError` thrown while a stored item is read
+  carries a `code`: `unreadableNumber`, `unsupportedType` or `protoKey`.
 - Every call takes a per-call `client` and `abortSignal` (queries and scans in `exec({…})`). A client that has the
   request's method (the SDK's aggregated `DynamoDB`) gets that method call, as dynamoose made it.
 

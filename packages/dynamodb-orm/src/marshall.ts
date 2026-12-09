@@ -16,7 +16,7 @@ export class MarshallError extends Error {
   constructor(reason: string, code?: MarshallErrorCode) {
     super(reason);
     this.reason = reason;
-    if (code) this.code = code;
+    this.code = code;
   }
 }
 

@@ -424,17 +424,27 @@ describe('clients and tables', () => {
     ]);
   });
 
-  it('exposes its schema and what it resolved, frozen, with no default from a function or of a Date', () => {
+  it('exposes its schema and what it resolved, frozen: default paths only, and no default called', () => {
+    let calls = 0;
     const item = z.object({
       pk: z.string(),
       sk: rangeKey(z.number()),
       state: z.enum(['open', 'closed']).default('open'),
       kind: z.literal('a').default('a'),
-      active: z.boolean().default(true),
-      token: z.string().default(() => 'generated'),
+      active: z.boolean().default(() => {
+        calls += 1;
+        return true;
+      }),
+      count: z.number().default(0),
+      token: z.string().prefault('generated'),
+      total: z
+        .number()
+        .default(1)
+        .transform((n) => n * 100),
       joined: combine(z.string(), ['pk', 'state'], '#'),
       tags: z.set(z.string()).optional(),
       counts: z.set(z.number()).optional(),
+      bins: z.set(z.instanceof(Uint8Array)).optional(),
       mixed: z.set(z.union([z.string(), z.number()])).optional(),
       at: z.date().optional(),
       meta: z
@@ -444,7 +454,8 @@ describe('clients and tables', () => {
           ids: z.set(z.string()).optional()
         })
         .optional(),
-      createdAt: z.date().default(() => new Date(0)),
+      lines: z.array(z.object({qty: z.number().default(1), codes: z.set(z.string()).optional()})),
+      createdAt: z.date().default(() => new Date()),
       updatedAt: z.number().optional()
     });
     const set = (stored: Record<string, unknown>) => stored;
@@ -470,8 +481,25 @@ describe('clients and tables', () => {
       ],
       combine: {joined: {sources: ['pk', 'state'], separator: '#'}},
       dates: {at: 'milliseconds', 'meta.seen': 'seconds', createdAt: 'seconds'},
-      sets: {tags: 'SS', counts: 'NS', mixed: null, 'meta.ids': 'SS'},
-      defaults: {state: 'open', kind: 'a', active: true, 'meta.flag': false},
+      sets: {
+        tags: 'SS',
+        counts: 'NS',
+        bins: 'BS',
+        mixed: null,
+        'meta.ids': 'SS',
+        'lines[].codes': 'SS'
+      },
+      defaults: [
+        'state',
+        'kind',
+        'active',
+        'count',
+        'token',
+        'total',
+        'meta.flag',
+        'lines[].qty',
+        'createdAt'
+      ],
       timestamps: {
         createdAt: {name: 'createdAt', kind: 'date', storage: 'seconds'},
         updatedAt: {name: 'updatedAt', kind: 'number', storage: 'milliseconds'}
@@ -479,8 +507,25 @@ describe('clients and tables', () => {
       defaultDateStorage: 'iso',
       unknownKeys: 'dynamoose'
     });
+    expect(calls).toBe(0);
     expect(Object.isFrozen(M.options.indexes[0]!.project)).toBe(true);
     expect(M.options).toBe(M.options);
+  });
+
+  it('resolves the options of a minimal Zod model and of a non-Zod schema', () => {
+    const empty = {
+      hashKey: 'id',
+      indexes: [],
+      combine: {},
+      dates: {},
+      sets: {},
+      defaults: [],
+      timestamps: {},
+      defaultDateStorage: 'milliseconds',
+      unknownKeys: 'zod'
+    };
+    expect(model('Min', z.object({id: z.string()}), {hashKey: 'id'}).options).toStrictEqual(empty);
+    expect(model('F', fixtureSchema, {hashKey: 'id'}).options).toStrictEqual(empty);
   });
 });
 
