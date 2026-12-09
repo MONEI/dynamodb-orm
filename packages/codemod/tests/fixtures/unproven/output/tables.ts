@@ -1,44 +1,62 @@
-import {createOrderModel, type Order, OrderModel} from '#models';
+import dynamoose from '@acme/dynamoose';
+import {type Order, OrderModel} from '#models';
 
 // Each item below may hold an item of a model other than the one the codemod could name. A rewrite would write to
 // that model's table, so each gets a TODO.
-const ArchivedModel = createOrderModel();
+// TODO(dynamodb-orm): dynamoose.Schema: define the model with model(name, schema, options)
+declare const schema: InstanceType<typeof dynamoose.Schema>;
+// TODO(dynamodb-orm): model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand
+const ArchivedModel = dynamoose.model<Order>('Archived', schema);
 type Data = {id: string; status: string; total: number};
 
 export async function destructured(data: Data) {
   let item = new OrderModel(data);
   [item] = [new ArchivedModel(data)];
-  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, is converted, to M.delete(x)
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file, is converted, to M.delete(x)
   await item.delete();
 }
 
 export async function shorthand(data: Data) {
   let item = new OrderModel(data);
   ({item} = {item: new ArchivedModel(data)});
-  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, is converted, to M.delete(x)
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file, is converted, to M.delete(x)
   await item.delete();
 }
 
 export async function looped(data: Data, archived: Order[]) {
   let item = new OrderModel(data);
   for (item of archived) void item;
-  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, is converted, to M.delete(x)
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file, is converted, to M.delete(x)
   await item.delete();
 }
 
 export async function loopHead(data: Data, archived: Order[], fresh: boolean) {
   for (let item of archived) {
     if (fresh) item = new OrderModel(data);
-    // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, is converted, to M.delete(x)
+    // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file, is converted, to M.delete(x)
     await item.delete();
   }
+}
+
+export async function patternDefault(data: Data, archived: Order[]) {
+  let item = new OrderModel(data);
+  [item = new OrderModel(data)] = archived;
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file, is converted, to M.delete(x)
+  await item.delete();
+}
+
+export async function redeclared(data: Data, archived: Order[]) {
+  var item = new OrderModel(data);
+  var item = archived[0]!;
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file, is converted, to M.delete(x)
+  await item.delete();
 }
 
 export async function compound(data: Data, read: boolean) {
   let item: Order | undefined;
   if (read) item = new OrderModel(data);
   item ??= new ArchivedModel(data);
-  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, is converted, to M.delete(x)
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file, is converted, to M.delete(x)
   await item.delete();
 }
 
@@ -49,7 +67,7 @@ export async function inClosure(data: Data) {
     item = new OrderModel(data);
   };
   later();
-  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, is converted, to M.delete(x)
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file, is converted, to M.delete(x)
   await item.delete();
 }
 
@@ -60,13 +78,13 @@ export async function shadowed(data: Data) {
     const M = ArchivedModel;
     item = new M(data);
   }
-  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, is converted, to M.delete(x)
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file, is converted, to M.delete(x)
   await item.delete();
 }
 
 export async function defaulted(keys: {id: string}[]) {
   const [item = new ArchivedModel({id: 'x', status: 'open', total: 0})] = await OrderModel.batchGet(keys);
-  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, is converted, to M.delete(x)
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file, is converted, to M.delete(x)
   await item.delete();
 }
 
@@ -77,20 +95,20 @@ declare const Helped: typeof OrderModel & {
 };
 export async function helpers(id: string) {
   const safe = await Helped.safeGet({id});
-  // TODO(dynamodb-orm): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
+  // TODO(dynamodb-orm): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
   await safe.save();
   const latest = await Helped.latest(id);
-  // TODO(dynamodb-orm): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
+  // TODO(dynamodb-orm): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
   await latest.save();
   const found = await Helped.safeGet({id});
-  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, is converted, to M.delete(x)
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file, is converted, to M.delete(x)
   await found.delete();
 }
 
 declare const vi: {spyOn(target: object, member: string): unknown};
 export async function spied(id: string) {
   const found = await Helped.safeGet({id});
-  // TODO(dynamodb-orm): spyOn(x, 'save'): only a spy on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, is converted, to spyOn(M, 'create')
+  // TODO(dynamodb-orm): spyOn(x, 'save'): only a spy on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file, is converted, to spyOn(M, 'create')
   vi.spyOn(found, 'save');
 }
 
@@ -101,7 +119,7 @@ export async function blockModel(data: Data) {
     const M = ArchivedModel;
     item = new M(data);
   }
-  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, is converted, to M.delete(x)
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file, is converted, to M.delete(x)
   await item.delete();
 }
 
@@ -109,9 +127,11 @@ export async function shadowedAtCall(data: Data) {
   const item = new M(data);
   {
     const M = ArchivedModel;
-    // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, is converted, to M.delete(x)
+    // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file, is converted, to M.delete(x)
     await item.delete();
-    // TODO(dynamodb-orm): withDefaults(): only x.withDefaults() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, is converted, to M.withDefaults(x)
+    // TODO(dynamodb-orm): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
+    await item.save();
+    // TODO(dynamodb-orm): withDefaults(): only x.withDefaults() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file, is converted, to M.withDefaults(x)
     item.withDefaults();
     // TODO(dynamodb-orm): spyOn(…, 'save'): the model is not a const or an import, or another binding has its name here: spy on M.create
     vi.spyOn(item, 'save');

@@ -5,7 +5,7 @@ const ArchivedModel = createOrderModel();
 
 // A model whose get reads another table.
 export async function overridden(key: {id: string}) {
-  const M = Object.assign(OrderModel, {get: (k: {id: string}) => ArchivedModel.get(k)});
+  const M = Object.assign(createOrderModel(), {get: (k: {id: string}) => ArchivedModel.get(k)});
   const item = await M.get(key);
   await item.save();
   const other = await M.get(key);

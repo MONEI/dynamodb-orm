@@ -7,6 +7,7 @@ import {
   type NewExpression,
   Node,
   type PropertyAccessExpression,
+  type SourceFile,
   type StringLiteral,
   SyntaxKind,
   ts,
@@ -91,7 +92,7 @@ const isRead = (name: string) => READS.has(name) || /^[a-z]\w*Get$/.test(name);
 const ITEM_FILE = /[\\/]dist[\\/]Item\.d\.ts$/;
 /** The items `assignedModel` proves the model of, as the TODO messages name them. */
 const PROVEN =
-  'an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call';
+  'an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file';
 
 /** Rewrites dynamoose model and item members, and marks the ones without an equivalent. */
 export function transformModels(ctx: Context): void {
@@ -418,12 +419,16 @@ function queryModel(node: Node): Node | undefined {
  * namespace import's member of a const export, or a const named by an identifier and set to such a model or to a
  * dynamoose `model(…)` call. The const's block holds `scope`, so no loop binds it anew while an item lives. A loop
  * variable, a parameter, a destructured binding, a let and any other value (a factory's result,
- * `Object.assign(…)`, `models[i]`, `a.b`) can hold another model, or one whose reads come from another table.
+ * `Object.assign(…)`, `models[i]`, `a.b`) can hold another model, or one whose reads come from another table. So
+ * can a binding this file changes (`getChangedModels`). What another file does to an import is not checked.
  */
 function isProvenModel(model: Node, scope: Node = model): boolean {
   const seen = new Set<Node>();
+  const changed = getChangedModels(model.getSourceFile());
   for (let ref = model, at = scope; ; at = ref) {
     if (!isModel(ref) || !isStableReference(ref, ref)) return false;
+    const bound = getModelDeclaration(ref);
+    if (!bound || changed.has(bound.compilerNode)) return false;
     if (!Node.isIdentifier(ref)) return true;
     const decl = ref.getSymbol()?.getDeclarations()[0];
     if (!Node.isVariableDeclaration(decl)) return !Node.isBindingElement(decl);
@@ -436,6 +441,56 @@ function isProvenModel(model: Node, scope: Node = model): boolean {
     if (!Node.isIdentifier(value)) return isModelCall(value);
     ref = value;
   }
+}
+
+/** Calls that change the members or the prototype of their first argument. */
+const OBJECT_CHANGES = new Set(['assign', 'defineProperty', 'defineProperties', 'setPrototypeOf']);
+const changedModels = new WeakMap<ts.SourceFile, Set<ts.Node>>();
+
+/**
+ * The bindings a file changes, by declaration, so that a model's reads can come from another table: the target of a
+ * member write (`M.get = …`, `M['get'] ??= …`, `delete M.get`) or the first argument of `Object.assign`,
+ * `defineProperty`, `defineProperties` or `setPrototypeOf`, and each binding a variable alias of a changed one names
+ * (`const A = M; A.get = …` changes `M` too).
+ */
+function getChangedModels(file: SourceFile): Set<ts.Node> {
+  const cached = changedModels.get(file.compilerNode);
+  if (cached) return cached;
+  const pending: Node[] = [];
+  for (const access of [
+    ...file.getDescendantsOfKind(SyntaxKind.PropertyAccessExpression),
+    ...file.getDescendantsOfKind(SyntaxKind.ElementAccessExpression)
+  ]) {
+    if (findWrite(access) !== undefined) pending.push(strip(access.getExpression()));
+  }
+  for (const call of file.getDescendantsOfKind(SyntaxKind.CallExpression)) {
+    const callee = call.getExpression();
+    const [first] = call.getArguments();
+    if (
+      first &&
+      Node.isPropertyAccessExpression(callee) &&
+      callee.getExpression().getText() === 'Object' &&
+      OBJECT_CHANGES.has(callee.getName())
+    )
+      pending.push(strip(first));
+  }
+  const changed = new Set<ts.Node>();
+  for (let ref = pending.pop(); ref; ref = pending.pop()) {
+    const decl = getModelDeclaration(ref);
+    if (!decl || changed.has(decl.compilerNode)) continue;
+    changed.add(decl.compilerNode);
+    const init = Node.isVariableDeclaration(decl) ? decl.getInitializer() : undefined;
+    if (init) pending.push(strip(init));
+  }
+  changedModels.set(file.compilerNode, changed);
+  return changed;
+}
+
+/** The declaration a model reference (`M` or `ns.M`) names, through imports and re-exports. */
+function getModelDeclaration(ref: Node): Node | undefined {
+  const name = Node.isPropertyAccessExpression(ref) ? ref.getNameNode() : ref;
+  const symbol = Node.isIdentifier(name) ? name.getSymbol() : undefined;
+  return (symbol?.isAlias() ? symbol.getAliasedSymbol() : symbol)?.getDeclarations()[0];
 }
 
 /** A call of dynamoose's `model`, as `dynamoose.model(…)` or an imported `model(…)`. */
@@ -458,7 +513,7 @@ function getValueSymbol(id: Node): ts.Symbol | undefined {
 
 /**
  * How `id` is written: the plain `id = …` assignment, `false` for any other write (a destructuring target, a loop
- * head, a compound assignment, `++`, another declaration), `undefined` for a read.
+ * head, a compound assignment, `++`, `delete`, another declaration), `undefined` for a read.
  */
 function findWrite(id: Node): BinaryExpression | false | undefined {
   let isNested = false;
@@ -512,6 +567,7 @@ function findWrite(id: Node): BinaryExpression | false | undefined {
       parent.getNameNode() === n
     )
       return false;
+    if (Node.isDeleteExpression(parent)) return false;
     return undefined;
   }
   return undefined;
@@ -773,7 +829,7 @@ function save(
   if (!origin || !isProvenModel(origin.model) || !isStableReference(origin.model, call)) {
     ctx.todo(
       call,
-      'save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read'
+      'save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read'
     );
     return;
   }

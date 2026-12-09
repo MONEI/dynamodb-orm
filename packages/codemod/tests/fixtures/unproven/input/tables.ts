@@ -1,8 +1,10 @@
-import {createOrderModel, type Order, OrderModel} from '#models';
+import dynamoose from '@acme/dynamoose';
+import {type Order, OrderModel} from '#models';
 
 // Each item below may hold an item of a model other than the one the codemod could name. A rewrite would write to
 // that model's table, so each gets a TODO.
-const ArchivedModel = createOrderModel();
+declare const schema: InstanceType<typeof dynamoose.Schema>;
+const ArchivedModel = dynamoose.model<Order>('Archived', schema);
 type Data = {id: string; status: string; total: number};
 
 export async function destructured(data: Data) {
@@ -28,6 +30,18 @@ export async function loopHead(data: Data, archived: Order[], fresh: boolean) {
     if (fresh) item = new OrderModel(data);
     await item.delete();
   }
+}
+
+export async function patternDefault(data: Data, archived: Order[]) {
+  let item = new OrderModel(data);
+  [item = new OrderModel(data)] = archived;
+  await item.delete();
+}
+
+export async function redeclared(data: Data, archived: Order[]) {
+  var item = new OrderModel(data);
+  var item = archived[0]!;
+  await item.delete();
 }
 
 export async function compound(data: Data, read: boolean) {
@@ -97,6 +111,7 @@ export async function shadowedAtCall(data: Data) {
   {
     const M = ArchivedModel;
     await item.delete();
+    await item.save();
     item.withDefaults();
     vi.spyOn(item, 'save');
     return M;

@@ -20,9 +20,9 @@ const runs = {
 } as const;
 
 const SAVE =
-  'save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read';
+  'save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read';
 const PROVEN =
-  'an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call';
+  'an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file';
 const DELETE = `delete(): only x.delete() on ${PROVEN}, is converted, to M.delete(x)`;
 const DEFAULTS = `withDefaults(): only x.withDefaults() on ${PROVEN}, is converted, to M.withDefaults(x)`;
 const SPY = `spyOn(x, 'save'): only a spy on ${PROVEN}, is converted, to spyOn(M, 'create')`;
@@ -262,6 +262,54 @@ describe('unknown shapes', () => {
 // own, so a regression in one shape cannot hide another.
 describe('shapes that prove no table', () => {
   const todos: Record<string, [number, string][]> = {
+    // A model this file changes after its declaration: a member write, an element write, a compound assignment,
+    // delete, Object.assign on an import, Object.defineProperty on an import read through its namespace,
+    // Object.defineProperties, Object.setPrototypeOf, and a write through an alias.
+    'changed.ts': [
+      [14, SAVE],
+      [15, DELETE],
+      [22, DELETE],
+      [29, DELETE],
+      [36, DELETE],
+      [42, DELETE],
+      [49, DELETE],
+      [56, DELETE],
+      [63, DELETE],
+      [72, DELETE],
+      [
+        7,
+        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
+      ],
+      [
+        10,
+        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
+      ],
+      [
+        18,
+        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
+      ],
+      [
+        25,
+        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
+      ],
+      [
+        32,
+        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
+      ],
+      [
+        52,
+        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
+      ],
+      [
+        59,
+        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
+      ],
+      [
+        67,
+        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
+      ],
+      [6, 'dynamoose.Schema: define the model with model(name, schema, options)']
+    ],
     // A model bound in a loop: a loop variable, an element of a list, a model() call in the loop body.
     'loops.ts': [
       // Test shapes are marked first.
@@ -304,31 +352,39 @@ describe('shapes that prove no table', () => {
     ],
     'tables.ts': [
       // A spy on a helper's item; a spy where another binding has the model's name.
-      [82, SPY],
+      [96, SPY],
       [
-        101,
+        116,
         "spyOn(…, 'save'): the model is not a const or an import, or another binding has its name here: spy on M.create"
       ],
-      // A write the codemod does not trace: destructuring, a shorthand property, a loop head, a compound
-      // assignment, a write in another function.
-      [11, DELETE],
-      [17, DELETE],
-      [23, DELETE],
-      [29, DELETE],
-      [37, DELETE],
-      [47, DELETE],
+      // A write the codemod does not trace: destructuring, a shorthand property, a loop head, a pattern default, a
+      // second var declaration, a compound assignment, a write in another function.
+      [13, DELETE],
+      [19, DELETE],
+      [25, DELETE],
+      [31, DELETE],
+      [38, DELETE],
+      [44, DELETE],
+      [51, DELETE],
+      [61, DELETE],
       // Two models with the same name, the inner one shadowing the outer one.
-      [57, DELETE],
+      [71, DELETE],
       // A pattern default of another model.
-      [62, DELETE],
-      // A helper's read typed as the model's item.
-      [72, SAVE],
-      [74, SAVE],
       [76, DELETE],
+      // A helper's read typed as the model's item.
+      [86, SAVE],
+      [88, SAVE],
+      [90, DELETE],
       // A model declared in a block the item outlives; a model whose name another binding has at the call.
-      [92, DELETE],
-      [99, DELETE],
-      [100, DEFAULTS]
+      [106, DELETE],
+      [113, DELETE],
+      [114, SAVE],
+      [115, DEFAULTS],
+      [
+        7,
+        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
+      ],
+      [6, 'dynamoose.Schema: define the model with model(name, schema, options)']
     ]
   };
   let first: Awaited<ReturnType<typeof migrate>>;
