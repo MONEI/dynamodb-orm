@@ -90,11 +90,11 @@ export class Context {
       statement.getFullStart() === 0 ? statement.getStart(true) : statement.getFullStart();
     let end = statement.getEnd();
     // A range ends with a line break only once it took the one after it.
-    for (let grew = true; grew;) {
-      grew = false;
+    for (let hasGrown = true; hasGrown;) {
+      hasGrown = false;
       if (start === 0 && this.full[end] === '\n' && this.full[end - 1] !== '\n') {
         end++;
-        grew = true;
+        hasGrown = true;
       }
       for (const e of this.removals) {
         if (e.start < end && start < e.end) {
@@ -102,7 +102,7 @@ export class Context {
           end = Math.max(end, e.end);
           this.removals.delete(e);
           this.edits.splice(this.edits.indexOf(e), 1);
-          grew = true;
+          hasGrown = true;
         }
       }
     }

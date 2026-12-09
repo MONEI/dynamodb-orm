@@ -235,7 +235,16 @@ function testShapes(ctx: Context, handled: Set<Node>): void {
       const m = target.getExpression();
       if (isModel(m) && isPlainReference(m)) model = m;
       if (model) handled.add(target);
-    } else if (member === 'save') model = assignedModel(target);
+    } else if (member === 'save') {
+      model = assignedModel(target);
+      if (!model && (fromDynamoose(target.getType().getProperty('save')) || originOf(target))) {
+        ctx.todo(
+          call,
+          `spyOn(x, 'save'): only a spy on ${PROVEN}, is converted, to spyOn(M, 'create')`
+        );
+        continue;
+      }
+    }
     if (!model || (member !== 'save' && member !== 'withDefaults')) continue;
     if (!isStableReference(model, call)) {
       ctx.todo(
@@ -337,7 +346,7 @@ function getValueSymbol(id: Node): ts.Symbol | undefined {
  * head, a compound assignment, `++`, another declaration), `undefined` for a read.
  */
 function findWrite(id: Node): BinaryExpression | false | undefined {
-  let nested = false;
+  let isNested = false;
   for (let n = id, parent = n.getParent(); parent; n = parent, parent = n.getParent()) {
     if (
       Node.isParenthesizedExpression(parent) ||
@@ -356,16 +365,19 @@ function findWrite(id: Node): BinaryExpression | false | undefined {
       Node.isShorthandPropertyAssignment(parent) ||
       (Node.isPropertyAssignment(parent) && parent.getInitializer() === n)
     ) {
-      nested = true;
+      isNested = true;
       continue;
     }
     if (Node.isBinaryExpression(parent) && parent.getLeft() === n) {
       const op = parent.getOperatorToken().getKind();
       if (op < SyntaxKind.FirstAssignment || op > SyntaxKind.LastAssignment) return undefined;
       // `[x = d] = …` and `{k: x = d} = …`: a default of a destructuring target.
-      const inLiteral = (p: Node | undefined) =>
+      const isInLiteral = (p: Node | undefined) =>
         Node.isArrayLiteralExpression(p) || Node.isPropertyAssignment(p);
-      return op === SyntaxKind.EqualsToken && n === id && !nested && !inLiteral(parent.getParent())
+      return op === SyntaxKind.EqualsToken &&
+        n === id &&
+        !isNested &&
+        !isInLiteral(parent.getParent())
         ? parent
         : false;
     }

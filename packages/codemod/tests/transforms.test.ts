@@ -255,7 +255,7 @@ describe('unknown shapes', () => {
   });
 });
 
-// Each shape here was rewritten to another model's table, or stopped the whole run, before it got a TODO.
+// Each shape here gets a TODO: a rewrite would name a model the codemod cannot prove, or the run would stop.
 describe('shapes that prove no table', () => {
   it('get a TODO each, and the run completes', async () => {
     const first = await migrate({tsconfig: tsconfig('unproven', 'input'), dryRun: true});
@@ -263,11 +263,17 @@ describe('shapes that prove no table', () => {
     expect(
       first.todos.map((t) => [t.file.slice(t.file.lastIndexOf('/') + 1), t.line, t.message])
     ).toEqual([
-      // A schema in a for statement's head: the run threw, and saved nothing.
+      // A schema in a for statement's head has no statement for its options.
       [
         'schema-loop.ts',
         4,
         'new Schema(): a schema declared in a for statement does not convert: declare it in a const statement'
+      ],
+      // A spy on a helper's item: test shapes are marked first.
+      [
+        'tables.ts',
+        82,
+        `spyOn(x, 'save'): only a spy on an item that its declaration and each plain x = … of the same function make with new M(…) or read with M.get, query, scan or batchGet, with one model M, a const or an import, is converted, to spyOn(M, 'create')`
       ],
       // A write the codemod does not trace: destructuring, a shorthand property, a loop head, a compound
       // assignment, a write in another function.

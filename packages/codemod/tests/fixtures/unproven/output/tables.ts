@@ -86,3 +86,10 @@ export async function helpers(id: string) {
   // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…) or read with M.get, query, scan or batchGet, with one model M, a const or an import, is converted, to M.delete(x)
   await found.delete();
 }
+
+declare const vi: {spyOn(target: object, member: string): unknown};
+export async function spied(id: string) {
+  const found = await Helped.safeGet({id});
+  // TODO(dynamodb-orm): spyOn(x, 'save'): only a spy on an item that its declaration and each plain x = … of the same function make with new M(…) or read with M.get, query, scan or batchGet, with one model M, a const or an import, is converted, to spyOn(M, 'create')
+  vi.spyOn(found, 'save');
+}

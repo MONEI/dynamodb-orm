@@ -75,3 +75,9 @@ export async function helpers(id: string) {
   const found = await Helped.safeGet({id});
   await found.delete();
 }
+
+declare const vi: {spyOn(target: object, member: string): unknown};
+export async function spied(id: string) {
+  const found = await Helped.safeGet({id});
+  vi.spyOn(found, 'save');
+}
