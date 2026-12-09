@@ -684,14 +684,19 @@ interface ModelSite {
   inline?: SchemaReader;
   kept: Piece[][];
   problems: string[];
+  /** Why the call stays a dynamoose model, set once every problem is known. */
+  todo?: string;
 }
 
 /**
  * `new dynamoose.Schema({...}, settings)` → a Zod object and model options; `dynamoose.model(name, schema)`
  * → `model(name, schema, options)`. A schema or a model call with any part that does not convert stays as
  * it is, with a TODO, and so does every model call or schema that depends on it.
+ *
+ * Reads the file and records the model calls that convert in `ctx.convertedModels`, so the model transform can
+ * run between the two steps; returns the step that writes the edits.
  */
-export function transformSchemas(ctx: Context): void {
+export function planSchemas(ctx: Context): () => void {
   const lookup = dynamooseMembers(ctx);
   const memberOf = (n: Node) => lookup.get(n.compilerNode);
   const q = ctx.file.getImportDeclarations()[0]?.getModuleSpecifier().getText()[0] ?? "'";
@@ -816,6 +821,29 @@ export function transformSchemas(ctx: Context): void {
       site.problems.push('a model() of this schema does not convert');
     }
   }
+  for (const site of models) {
+    const own = [
+      ...site.problems,
+      ...(site.schema && !site.schema.variable ? site.schema.problems : [])
+    ];
+    if (own.length > 0) site.todo = own.join('; ');
+    else if (site.schema?.variable && site.schema.problems.length > 0)
+      site.todo = 'its schema does not convert';
+    else ctx.convertedModels.add(site.call.compilerNode);
+  }
+  return () => applySchemas(ctx, {schemas, models, lookup});
+}
+
+/** Writes what `planSchemas` decided: each conversion, and a TODO on each schema and model call that stays. */
+function applySchemas(
+  ctx: Context,
+  {
+    schemas,
+    models,
+    lookup
+  }: {schemas: Map<NewExpression, SchemaSite>; models: ModelSite[]; lookup: Map<ts.Node, Member>}
+): void {
+  const memberOf = (n: Node) => lookup.get(n.compilerNode);
 
   const claim = (members: Iterable<Member>, done: boolean) => {
     for (const m of members) ctx.claimed.set(m.root.compilerNode, done);
@@ -826,15 +854,8 @@ export function transformSchemas(ctx: Context): void {
       .map(([, m]) => m);
 
   for (const site of models) {
-    const own = [
-      ...site.problems,
-      ...(site.schema && !site.schema.variable ? site.schema.problems : [])
-    ];
-    if (own.length > 0 || (site.schema?.variable && site.schema.problems.length > 0)) {
-      ctx.todo(
-        site.call,
-        `model(): ${own.length > 0 ? own.join('; ') : 'its schema does not convert'}`
-      );
+    if (site.todo !== undefined) {
+      ctx.todo(site.call, `model(): ${site.todo}`);
       claim(within(site.call), false);
       continue;
     }

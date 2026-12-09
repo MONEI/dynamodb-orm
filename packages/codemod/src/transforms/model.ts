@@ -92,7 +92,7 @@ const isRead = (name: string) => READS.has(name) || /^[a-z]\w*Get$/.test(name);
 const ITEM_FILE = /[\\/]dist[\\/]Item\.d\.ts$/;
 /** The items `assignedModel` proves the model of, as the TODO messages name them. */
 const PROVEN =
-  'an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file';
+  'an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call this run converts, and M not changed in this file';
 
 /** Rewrites dynamoose model and item members, and marks the ones without an equivalent. */
 export function transformModels(ctx: Context): void {
@@ -175,7 +175,7 @@ export function transformModels(ctx: Context): void {
     ) {
       itemDelete(ctx, pa, call, receiver);
     } else if (name === 'withDefaults' && call && call.getArguments().length === 0) {
-      const model = assignedModel(receiver);
+      const model = assignedModel(ctx, receiver);
       if (model && isStableReference(model, call))
         ctx.replace(call, () => `${model.getText()}.withDefaults(${ctx.text(receiver)})`);
       else
@@ -233,10 +233,19 @@ function testShapes(ctx: Context, handled: Set<Node>): void {
     let model: Node | undefined;
     if (Node.isPropertyAccessExpression(target) && target.getName() === 'prototype') {
       const m = target.getExpression();
-      if (isModel(m) && isPlainReference(m)) model = m;
-      if (model) handled.add(target);
+      if (isModel(m) && isPlainReference(m)) {
+        handled.add(target);
+        if ((member === 'save' || member === 'withDefaults') && isUnconvertedModel(ctx, m)) {
+          ctx.todo(
+            call,
+            `spyOn(M.prototype, '${member}'): ${m.getText()} stays a dynamoose model, as this run does not convert its model() call`
+          );
+          continue;
+        }
+        model = m;
+      }
     } else if (member === 'save') {
-      model = assignedModel(target);
+      model = assignedModel(ctx, target);
       if (!model && (fromDynamoose(target.getType().getProperty('save')) || originOf(target))) {
         ctx.todo(
           call,
@@ -286,14 +295,14 @@ function dropCheckedImports(ctx: Context, checks: Node[]): void {
  * a compound assignment, a write in another function) and a helper's read prove nothing: a wrong guess writes to
  * another table.
  */
-function assignedModel(node: Node): Node | undefined {
+function assignedModel(ctx: Context, node: Node): Node | undefined {
   const n = unwrap(node);
-  if (!Node.isIdentifier(n)) return modelOf(n, {isList: false});
+  if (!Node.isIdentifier(n)) return modelOf(ctx, n, {isList: false});
   const symbol = n.getSymbol();
   const decl = symbol?.getValueDeclaration();
   if (!symbol || (!Node.isVariableDeclaration(decl) && !Node.isBindingElement(decl)))
     return undefined;
-  const bound = getBoundModels(decl);
+  const bound = getBoundModels(ctx, decl);
   if (!bound) return undefined;
   const {models, scope} = bound;
   for (const id of n.getSourceFile().getDescendantsOfKind(SyntaxKind.Identifier)) {
@@ -301,11 +310,11 @@ function assignedModel(node: Node): Node | undefined {
     const write = findWrite(id);
     if (write === undefined) continue;
     if (write === false || functionOf(write) !== functionOf(decl)) return undefined;
-    models.push(modelOf(write.getRight(), {isList: false}));
+    models.push(modelOf(ctx, write.getRight(), {isList: false}));
   }
   const [first] = models;
   if (!first || models.some((m) => !m || !isSameModel(m, first))) return undefined;
-  return isProvenModel(first, scope) ? first : undefined;
+  return isProvenModel(ctx, first, scope) ? first : undefined;
 }
 
 /**
@@ -315,6 +324,7 @@ function assignedModel(node: Node): Node | undefined {
  * hold is a field or a part of an item, not an item of the model that read it.
  */
 function getBoundModels(
+  ctx: Context,
   decl: VariableDeclaration | BindingElement
 ): {models: (Node | undefined)[]; scope: Node} | undefined {
   if (Node.isBindingElement(decl)) {
@@ -330,17 +340,17 @@ function getBoundModels(
     )
       return undefined;
     const fallback = decl.getInitializer();
-    const models = [modelOf(list, {isList: true})];
-    if (fallback) models.push(modelOf(fallback, {isList: false}));
+    const models = [modelOf(ctx, list, {isList: true})];
+    if (fallback) models.push(modelOf(ctx, fallback, {isList: false}));
     return {models, scope: scopeOfBinding(variable)};
   }
   const head = decl.getParentOrThrow().getParent();
   if (Node.isForInStatement(head)) return undefined;
   const scope = scopeOfBinding(decl);
   if (Node.isForOfStatement(head))
-    return {models: [modelOf(head.getExpression(), {isList: true})], scope};
+    return {models: [modelOf(ctx, head.getExpression(), {isList: true})], scope};
   const init = decl.getInitializer();
-  return {models: init ? [modelOf(init, {isList: false})] : [], scope};
+  return {models: init ? [modelOf(ctx, init, {isList: false})] : [], scope};
 }
 
 /**
@@ -360,10 +370,10 @@ function scopeOfBinding(decl: VariableDeclaration): Node {
  * The model whose table a value comes from: `new M(…)`, or a read `provenRead` gives, an item or a list as asked,
  * with M a model `isProvenModel` accepts.
  */
-function modelOf(value: Node, {isList}: {isList: boolean}): Node | undefined {
+function modelOf(ctx: Context, value: Node, {isList}: {isList: boolean}): Node | undefined {
   const n = unwrap(value);
   const origin = Node.isNewExpression(n) ? newOrigin(n) : provenRead(n);
-  return origin && !!origin.isList === isList && isProvenModel(origin.model)
+  return origin && !!origin.isList === isList && isProvenModel(ctx, origin.model)
     ? origin.model
     : undefined;
 }
@@ -417,12 +427,14 @@ function queryModel(node: Node): Node | undefined {
 /**
  * A model reference that is one model, whose reads come from its own table, while `scope` runs: an import or a
  * namespace import's member of a const export, or a const named by an identifier and set to such a model or to a
- * dynamoose `model(…)` call. The const's block holds `scope`, so no loop binds it anew while an item lives. A loop
- * variable, a parameter, a destructured binding, a let and any other value (a factory's result,
- * `Object.assign(…)`, `models[i]`, `a.b`) can hold another model, or one whose reads come from another table. So
- * can a binding this file changes (`getChangedModels`). What another file does to an import is not checked.
+ * dynamoose `model(…)` call this run converts (`ctx.convertedModels`): one that stays is still a dynamoose model,
+ * with no `withDefaults` and a `delete` that takes a key. The const's block holds `scope`, so no loop binds it anew
+ * while an item lives. A loop variable, a parameter, a destructured binding, a let and any other value (a factory's
+ * result, `Object.assign(…)`, `models[i]`, `a.b`) can hold another model, or one whose reads come from another
+ * table. So can a binding this file changes (`getChangedModels`). What another file does to an import is not
+ * checked.
  */
-function isProvenModel(model: Node, scope: Node = model): boolean {
+function isProvenModel(ctx: Context, model: Node, scope: Node = model): boolean {
   const seen = new Set<Node>();
   const changed = getChangedModels(model.getSourceFile());
   for (let ref = model, at = scope; ; at = ref) {
@@ -438,7 +450,7 @@ function isProvenModel(model: Node, scope: Node = model): boolean {
       return false;
     seen.add(decl);
     const value = strip(init);
-    if (!Node.isIdentifier(value)) return isModelCall(value);
+    if (!Node.isIdentifier(value)) return ctx.convertedModels.has(value.compilerNode);
     ref = value;
   }
 }
@@ -491,6 +503,23 @@ function getModelDeclaration(ref: Node): Node | undefined {
   const name = Node.isPropertyAccessExpression(ref) ? ref.getNameNode() : ref;
   const symbol = Node.isIdentifier(name) ? name.getSymbol() : undefined;
   return (symbol?.isAlias() ? symbol.getAliasedSymbol() : symbol)?.getDeclarations()[0];
+}
+
+/**
+ * A model that a variable of this file, or a chain of them, sets to a dynamoose `model(…)` call this run does not
+ * convert.
+ */
+function isUnconvertedModel(ctx: Context, model: Node): boolean {
+  const seen = new Set<Node>();
+  for (let ref = strip(model); Node.isIdentifier(ref);) {
+    const decl = ref.getSymbol()?.getDeclarations()[0];
+    const init = Node.isVariableDeclaration(decl) ? decl.getInitializer() : undefined;
+    if (!init || seen.has(decl!)) return false;
+    seen.add(decl!);
+    ref = strip(init);
+    if (isModelCall(ref)) return !ctx.convertedModels.has(ref.compilerNode);
+  }
+  return false;
 }
 
 /** A call of dynamoose's `model`, as `dynamoose.model(…)` or an imported `model(…)`. */
@@ -826,10 +855,10 @@ function save(
 ): void {
   const origin = call.getArguments().length === 0 ? saveOrigin(unwrap(receiver), call) : undefined;
   // The model is named again at the call: it must still be the model the item came from.
-  if (!origin || !isProvenModel(origin.model) || !isStableReference(origin.model, call)) {
+  if (!origin || !isProvenModel(ctx, origin.model) || !isStableReference(origin.model, call)) {
     ctx.todo(
       call,
-      'save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read'
+      'save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read'
     );
     return;
   }
@@ -858,7 +887,7 @@ function itemDelete(
   call: CallExpression,
   receiver: Node
 ): void {
-  const model = assignedModel(receiver);
+  const model = assignedModel(ctx, receiver);
   const optional = ts.isOptionalChain(pa.compilerNode);
   if (
     !model ||

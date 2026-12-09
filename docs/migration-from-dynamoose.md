@@ -70,11 +70,11 @@ npx @monei-js/dynamodb-orm-codemod tsconfig.json
   codemod again. A second run over converted code changes nothing. `item.save()`, `item.delete()` and
   `item.withDefaults()` become calls on the item's model, so they convert only where the codemod proves the
   table: the item comes from `new M(…)`, `M.get`, `M.batchGet` or `M.query`/`M.scan`, and `M` is an import,
-  or a const set to one or to a `model(…)` call, that the file does not change (`M.get = …`,
-  `Object.assign(M, …)`). An import is trusted: the codemod does not check what the exporting file set it to,
-  so an export of `Object.assign(M, {get: …})` is still rewritten. It does not follow an import to its
-  `model(…)` call, as each model that a factory returns, or that a package ships as types only, would then
-  get a TODO. Review these rewrites in the diff.
+  or a const set to one or to a `model(…)` call that the same run converts, that the file does not change
+  (`M.get = …`, `Object.assign(M, …)`). An import is trusted: the codemod does not check what the exporting
+  file set it to, so an export of `Object.assign(M, {get: …})` is still rewritten. It does not follow an
+  import to its `model(…)` call, as each model that a factory returns, or that a package ships as types
+  only, would then get a TODO. Review these rewrites in the diff.
 - **Exit code.** 0 when nothing is left to do, 1 when a TODO is left, 2 for a bad command line, 3 when the
   codemod failed. A TODO is left when the run finds a shape that it cannot convert, also with `--dry-run`
   and also when an earlier run marked that shape. The codemod counts shapes, not comments: a

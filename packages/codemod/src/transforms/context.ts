@@ -56,6 +56,8 @@ export class Context {
   readonly drops = new Map<ImportDeclaration, Set<Node>>();
   /** Uses of a dynamoose binding another transform handled: `true` rewritten, `false` marked with a TODO. */
   readonly claimed = new Map<ts.Node, boolean>();
+  /** The dynamoose `model(…)` calls this run converts: only their models prove the table of an item. */
+  readonly convertedModels = new Set<ts.Node>();
   /** The file must import `z` from the Zod module. */
   zod = false;
   private readonly edits: Edit[] = [];

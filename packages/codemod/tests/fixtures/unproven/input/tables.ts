@@ -3,7 +3,7 @@ import {type Order, OrderModel} from '#models';
 
 // Each item below may hold an item of a model other than the one the codemod could name. A rewrite would write to
 // that model's table, so each gets a TODO.
-declare const schema: InstanceType<typeof dynamoose.Schema>;
+const schema = new dynamoose.Schema({id: {type: String, hashKey: true}, status: String, total: Number});
 const ArchivedModel = dynamoose.model<Order>('Archived', schema);
 type Data = {id: string; status: string; total: number};
 

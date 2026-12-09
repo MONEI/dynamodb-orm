@@ -20,9 +20,9 @@ const runs = {
 } as const;
 
 const SAVE =
-  'save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read';
+  'save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a dynamoose model(…) call this run converts, and M not changed in this file, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read';
 const PROVEN =
-  'an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call, and M not changed in this file';
+  'an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a dynamoose model(…) call this run converts, and M not changed in this file';
 const DELETE = `delete(): only x.delete() on ${PROVEN}, is converted, to M.delete(x)`;
 const DEFAULTS = `withDefaults(): only x.withDefaults() on ${PROVEN}, is converted, to M.withDefaults(x)`;
 const SPY = `spyOn(x, 'save'): only a spy on ${PROVEN}, is converted, to spyOn(M, 'create')`;
@@ -275,40 +275,7 @@ describe('shapes that prove no table', () => {
       [49, DELETE],
       [56, DELETE],
       [63, DELETE],
-      [72, DELETE],
-      [
-        7,
-        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
-      ],
-      [
-        10,
-        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
-      ],
-      [
-        18,
-        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
-      ],
-      [
-        25,
-        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
-      ],
-      [
-        32,
-        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
-      ],
-      [
-        52,
-        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
-      ],
-      [
-        59,
-        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
-      ],
-      [
-        67,
-        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
-      ],
-      [6, 'dynamoose.Schema: define the model with model(name, schema, options)']
+      [72, DELETE]
     ],
     // A model bound in a loop: a loop variable, an element of a list, a model() call in the loop body.
     'loops.ts': [
@@ -320,13 +287,7 @@ describe('shapes that prove no table', () => {
       [31, DELETE],
       [41, DELETE],
       [42, DEFAULTS],
-      [53, DELETE],
-      // The model() call itself, whose schema is not in this file.
-      [
-        51,
-        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
-      ],
-      [8, 'dynamoose.Schema: define the model with model(name, schema, options)']
+      [53, DELETE]
     ],
     'reads.ts': [
       // A model whose get reads another table: Object.assign, and a function's result.
@@ -379,12 +340,7 @@ describe('shapes that prove no table', () => {
       [106, DELETE],
       [113, DELETE],
       [114, SAVE],
-      [115, DEFAULTS],
-      [
-        7,
-        'model(): the schema is not a new Schema() of this file: pass its Zod schema and options by hand'
-      ],
-      [6, 'dynamoose.Schema: define the model with model(name, schema, options)']
+      [115, DEFAULTS]
     ]
   };
   let first: Awaited<ReturnType<typeof migrate>>;
@@ -420,12 +376,29 @@ describe.each([
   ],
   // Two typed consts that name each other.
   ['alias-cycle', [[8, DELETE]]],
-  // A schema in a for statement's head has no statement for its options.
+  // A schema in a for statement's head has no statement for its options. The model() of such a schema stays a
+  // dynamoose model, so its items' save, delete, withDefaults and spies are not rewritten.
   [
     'schema-loop',
     [
+      [19, SPY],
       [
-        4,
+        20,
+        "spyOn(M.prototype, 'withDefaults'): Cat stays a dynamoose model, as this run does not convert its model() call"
+      ],
+      [16, DEFAULTS],
+      [17, DELETE],
+      [18, SAVE],
+      [
+        14,
+        'model(): a schema declared in a for statement does not convert: declare it in a const statement'
+      ],
+      [
+        6,
+        'new Schema(): a schema declared in a for statement does not convert: declare it in a const statement'
+      ],
+      [
+        13,
         'new Schema(): a schema declared in a for statement does not convert: declare it in a const statement'
       ]
     ]
