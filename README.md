@@ -209,7 +209,9 @@ the region and credentials from the environment.
 
 - `model(name, schema, options)` returns the model: `get`, `create`, `update`, `delete`, `query`, `scan`,
   `batchGet`, `batchPut`, `batchDelete`, `condition()`, `fromStored(raw)`, `withDefaults(item)`,
-  `createTableInput()` and `extend(methods)`.
+  `createTableInput()` and `extend(methods)`. Read-only: `name`, `tableName`, `hashKey`, `rangeKey`, `schema`
+  and `options`, what `model()` resolved (keys, indexes, combine, the storage of each Date path, Set paths with
+  their stored type, the defaults of boolean, enum and literal fields, timestamps, unknown keys).
 - `M.transaction.create`, `update`, `delete` and `condition` build the entries of `transaction([...])`.
 - `setClient`, `getClient`, `setDefaults({prefix, suffix})`, `Condition`, `ifNotExists`,
   `isConditionalCheckFailed`, `orm` (the spy target for `transaction()`), and the errors `ConfigError`,
