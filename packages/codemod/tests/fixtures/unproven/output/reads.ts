@@ -1,0 +1,68 @@
+import {createOrderModel, InvoiceModel, type Order, OrderModel} from '#models';
+
+// Each value below is not an item read from the model's table, though a model read it.
+const ArchivedModel = createOrderModel();
+
+// A model whose get reads another table.
+export async function overridden(key: {id: string}) {
+  const M = Object.assign(OrderModel, {get: (k: {id: string}) => ArchivedModel.get(k)});
+  const item = await M.get(key);
+  // TODO(dynamodb-orm): save(): only new M(...).save() and x.save() on a const x = new M(...) or x = await M.get(...) of the same function, with M an import, or a const set to one or to a factory call, are converted: use M.create(item, {overwrite: true}), plus keepCreatedAt: true for an item that was read
+  await item.save();
+  const other = await M.get(key);
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a factory call, is converted, to M.delete(x)
+  await other.delete();
+}
+
+// A local binding named undefined is not the absent value.
+export async function shadowedUndefined(key: {id: string}) {
+  // oxlint-disable-next-line no-shadow-restricted-names
+  const undefined = await ArchivedModel.get(key);
+  const item = (await OrderModel.get(key)) ?? undefined;
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a factory call, is converted, to M.delete(x)
+  await item.delete();
+}
+
+// A field of an item, through a pattern.
+export async function destructured(id: string) {
+  const {customer} = await InvoiceModel.get({id});
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a factory call, is converted, to M.delete(x)
+  await customer.delete();
+  // TODO(dynamodb-orm): withDefaults(): only x.withDefaults() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a factory call, is converted, to M.withDefaults(x)
+  return customer.withDefaults();
+}
+
+export async function loopPattern() {
+  for (const {customer} of await InvoiceModel.scan().exec()) // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a factory call, is converted, to M.delete(x)
+  await customer.delete();
+}
+
+export async function nestedPattern() {
+  const [{customer: c2}] = await InvoiceModel.scan().exec();
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a factory call, is converted, to M.delete(x)
+  await c2.delete();
+}
+
+// An item cast to a list.
+export async function castToList(id: string) {
+  const [child] = (await OrderModel.get({id})) as unknown as Order[];
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a factory call, is converted, to M.delete(x)
+  await child.delete();
+}
+
+// A field of an item, through an element access.
+export async function indexed(id: string) {
+  const c = (await InvoiceModel.get({id}))['customer'];
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a factory call, is converted, to M.delete(x)
+  await c.delete();
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a factory call, is converted, to M.delete(x)
+  await (await InvoiceModel.get({id}))['customer'].delete();
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a factory call, is converted, to M.delete(x)
+  await (await InvoiceModel.query('id').eq(id).exec())[0]['customer'].delete();
+}
+
+// A field of an item named like a query member.
+export async function member(id: string) {
+  // TODO(dynamodb-orm): delete(): only x.delete() on an item that its declaration and each plain x = … of the same function make with new M(…), read with M.get, or take by [0], a [x] pattern or for…of from M.batchGet or M.query/scan … .exec(), with one model M: an import, or a const in a block that holds the item, set to one or to a factory call, is converted, to M.delete(x)
+  await (await InvoiceModel.get({id})).transaction.delete();
+}

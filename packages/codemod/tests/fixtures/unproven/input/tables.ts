@@ -81,3 +81,24 @@ export async function spied(id: string) {
   const found = await Helped.safeGet({id});
   vi.spyOn(found, 'save');
 }
+
+// Only the model named at the call can prove the table: the item's model must be that binding there.
+export async function blockModel(data: Data) {
+  let item;
+  {
+    const M = ArchivedModel;
+    item = new M(data);
+  }
+  await item.delete();
+}
+
+export async function shadowedAtCall(data: Data) {
+  const item = new M(data);
+  {
+    const M = ArchivedModel;
+    await item.delete();
+    item.withDefaults();
+    vi.spyOn(item, 'save');
+    return M;
+  }
+}
