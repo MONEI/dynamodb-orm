@@ -46,12 +46,25 @@ export const isDynamooseModel = (v: any): boolean =>
 
 const plain = (item: unknown) => (item === undefined ? undefined : ({...(item as object)} as Item));
 
-/** A write's return value with a dynamoose item's prototype dropped, so equal attributes compare equal. */
+/** The response fields a query, scan or batch-get result carries on its array, in both libraries. */
+const RESULT_META = ['lastKey', 'unprocessedKeys'] as const;
+
+/**
+ * A write's return value as plain data, so equal attributes compare equal: a dynamoose item's prototype is
+ * dropped at any depth. An array keeps its response fields; an empty `unprocessedKeys` counts as absent.
+ */
 function resultOf(v: unknown): unknown {
-  if (Array.isArray(v)) return v.map(resultOf);
+  if (Array.isArray(v)) {
+    const items = v.map(resultOf);
+    const meta = RESULT_META.flatMap((k) => {
+      const x = (v as unknown as Record<string, unknown>)[k];
+      return x === undefined || (Array.isArray(x) && x.length === 0) ? [] : [[k, resultOf(x)]];
+    });
+    return meta.length > 0 ? {items, ...Object.fromEntries(meta)} : items;
+  }
   if (v === null || typeof v !== 'object') return v;
   if (v instanceof Date || v instanceof Set || v instanceof Uint8Array) return v;
-  return {...v};
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resultOf(x)]));
 }
 
 function storedItemOf(item: unknown): Item {

@@ -405,6 +405,31 @@ describe('equivalence/local/run.ts', {timeout: 60_000}, () => {
     ]);
   });
 
+  it('matches a dynamoose item returned inside an object against the same item of this lib', () => {
+    const {status, report: rows} = report({
+      EQUIVALENCE_MODELS: join(FIXTURE, 'old-dynamoose.ts'),
+      EQUIVALENCE_LIB_MODELS: join(FIXTURE, 'lib-notes.ts'),
+      EQUIVALENCE_ALLOW_LIB_OLD_SIDE: '',
+      FIXTURE_INJECT: 'envelope'
+    });
+    expect(status).toBe(0);
+    expect(byName(rows).notes!.consumer!.fetch).toStrictEqual({ran: 2, compared: 2, matched: 2});
+  });
+
+  it('fails on a scan page whose lastKey only one side returns', () => {
+    const {status, report: rows} = report({FIXTURE_INJECT: 'pageMeta'});
+    expect(status).toBe(1);
+    const docs = byName(rows).docs!;
+    expect(docs.problems).toStrictEqual(
+      [0, 1].map((i) => ({
+        label: `item ${i} › page[0] *`,
+        kind: 'page: results differ',
+        detail: '$: Object vs Array'
+      }))
+    );
+    expect(docs.consumer!.page).toStrictEqual({ran: 2, compared: 2, matched: 0});
+  });
+
   it('fails on a consumer step whose return value differs while the stored items are equal', () => {
     const {status, report: rows} = report({FIXTURE_INJECT: 'consumerResult'});
     expect(status).toBe(1);

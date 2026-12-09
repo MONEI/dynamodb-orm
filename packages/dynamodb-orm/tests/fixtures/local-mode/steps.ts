@@ -18,6 +18,19 @@ const steps: Record<string, ConsumerStep> = {
         }
       ];
     return [() => model.rename({id: item.id})];
-  }
+  },
+  // envelope: a read whose item comes back inside an object.
+  ...(inject === 'envelope' && {
+    fetch: (model, item) => [async () => ({item: await model.get({id: item.id})})]
+  }),
+  // pageMeta: a one-item scan page; this lib's side drops the page's lastKey.
+  ...(inject === 'pageMeta' && {
+    page: (model) => [
+      async () => {
+        const page = await model.scan().limit(1).exec();
+        return model === Docs ? [...page] : page;
+      }
+    ]
+  })
 };
 export default steps;
