@@ -595,6 +595,27 @@ describe('toStoredItem', () => {
     );
   });
 
+  it('restores nothing below a catch whose schema refines an inner catch', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        refs: z.record(
+          z.string(),
+          z
+            .object({v: z.string()})
+            .catch({v: 'inner'})
+            .refine(() => false)
+            .catch({v: 'outer'})
+        )
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', refs: {a: {v: 'valid', extra: 'e'}}}, create)
+    ).toStrictEqual({id: {S: 'x'}, refs: {M: {a: {M: {v: {S: 'outer'}}}}}});
+  });
+
   it('runs no refine below a catch more often than the parse does, and restores nothing below it', async () => {
     let calls = 0;
     const schema = z.object({

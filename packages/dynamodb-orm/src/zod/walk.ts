@@ -419,8 +419,8 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
   // string is not read back as a Date. A Date marked with a storage stays one.
   const shapeOf = (s: $ZodType, root = false): Shape => {
     const shape = parsedShapeOf(s, root);
-    // The innermost catch: an outer one sees no issues when an inner fallback is used.
-    const caught = [...layers(s, true)].filter((l) => def(l).type === 'catch').at(-1);
+    // The outermost catch: any catch below it makes its schema not plain, so nothing restores.
+    const caught = [...layers(s, true)].find((l) => def(l).type === 'catch');
     if (!caught) return shape;
     const inner: $ZodType = def(caught).innerType;
     // A second parse that may run a refine or a transform could start async work no caller awaits: fail closed.
