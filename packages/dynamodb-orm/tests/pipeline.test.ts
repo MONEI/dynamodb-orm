@@ -463,6 +463,26 @@ describe('toStoredItem', () => {
     ).toStrictEqual({id: {S: 'x'}, counts: {M: {}}, meta: {M: {tags: {M: {}}}}});
   });
 
+  it('restores the undeclared keys of a kept record entry, and no key that a union key schema renames', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        labels: z.record(
+          z.union([z.literal('A'), z.string().toLowerCase()]),
+          z.object({v: z.string()})
+        )
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', labels: {A: {v: 'a', extra: 'e'}, B: {v: 'b'}}}, create)
+    ).toStrictEqual({
+      id: {S: 'x'},
+      labels: {M: {A: {M: {v: {S: 'a'}, extra: {S: 'e'}}}, b: {M: {v: {S: 'b'}}}}}
+    });
+  });
+
   describe('with a non-Zod schema', () => {
     const plan = planOf(fixtureSchema, {hashKey: 'id', dates: {at: 'seconds'}, timestamps: true});
 

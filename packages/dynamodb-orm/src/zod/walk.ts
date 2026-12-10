@@ -358,15 +358,6 @@ function transforms(s: $ZodType): boolean {
   });
 }
 
-function rewrites(s: $ZodType): boolean {
-  return (
-    transforms(s) ||
-    [...layers(s, true)].some((l) =>
-      (def(l).checks ?? []).some((c: $ZodType) => def(c).check === 'overwrite')
-    )
-  );
-}
-
 const inputEnd = (s: $ZodType, declared = false): $ZodType => {
   let last = s;
   for (last of layers(s, true, declared));
@@ -431,9 +422,6 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
           ...(d.rest && {rest: shapeOf(d.rest)})
         };
       case 'record':
-        // A key transform or overwrite check (`.toLowerCase()`, `.trim()`) renames keys, so a source key missing from
-        // the output is no undeclared key: nothing restores.
-        if (dynamoose && rewrites(d.keyType)) return VALUE;
         return dynamoose
           ? {
               type: 'value',

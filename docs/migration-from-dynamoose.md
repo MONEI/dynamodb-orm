@@ -343,7 +343,10 @@ The `unknownKeys` option chooses which schemas open one:
 - **`'dynamoose'`** follows the rule of a Zod→dynamoose converter that writes `saveUnknown`: a `z.record()`,
   `z.any()` or `z.custom()` field opens its parent object at every depth below it (`parent.**`), and a
   `z.looseObject()` or `.catchall()` is closed. A `$SET` value or an element a `$ADD` appends keeps the
-  unknown keys of an opened object and drops those of a closed one, as a whole-item write does.
+  unknown keys of an opened object and drops those of a closed one, as a whole-item write does. The values of
+  a `z.record()` keep their unknown keys too, also on a `$SET` of one entry. A record keeps only the entries Zod
+  returns: a key that its key schema renames, or that a `.catch()` fallback leaves out, is not put back. Nothing
+  is put back below a transform or a `.catch()`.
 
 Use `'dynamoose'` when you convert schemas yourself from code that already maps Zod to dynamoose. In both
 modes, a top-level `$SET` of an undeclared attribute is dropped, as in dynamoose. Without the Zod adapter,

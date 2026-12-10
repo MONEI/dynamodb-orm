@@ -286,8 +286,26 @@ function compileRestore(node: Node): Restore | undefined {
         return res;
       };
     }
-    case 'value':
-      return node.open && compileRestore(node.open);
+    case 'value': {
+      // A record declares every key, so a key the output lacks was renamed or rejected, never stripped: only the
+      // entries the output keeps are restored, by the value shape.
+      const open = node.open;
+      const entry = open?.type === 'object' && open.rest && compileRestore(open.rest);
+      if (!entry) return undefined;
+      return (out, source) => {
+        if (!isObject(out) || !isObject(source)) return out;
+        let res = out;
+        for (const k of Object.keys(out)) {
+          if (!Object.hasOwn(source, k)) continue;
+          guardKey(k);
+          const v = entry(out[k], source[k]);
+          if (v === out[k]) continue;
+          if (res === out) res = {...out};
+          res[k] = v;
+        }
+        return res;
+      };
+    }
     default:
       return undefined;
   }
