@@ -483,6 +483,20 @@ describe('toStoredItem', () => {
     });
   });
 
+  it('keeps the undeclared keys below a catch when the value parses without the fallback', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        meta: z.object({tags: z.record(z.string(), z.string())}).catch({tags: {}})
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', meta: {tags: {a: 'v'}, extra: 'keep'}}, create)
+    ).toStrictEqual({id: {S: 'x'}, meta: {M: {tags: {M: {a: {S: 'v'}}}, extra: {S: 'keep'}}}});
+  });
+
   describe('with a non-Zod schema', () => {
     const plan = planOf(fixtureSchema, {hashKey: 'id', dates: {at: 'seconds'}, timestamps: true});
 

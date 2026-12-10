@@ -17,13 +17,19 @@ import type {StandardResult, StandardSchema} from '../types.js';
  * A transform that takes any value (`z.preprocess`) has no input shape: `anyInput` marks it. Its input is kept whole,
  * and its output is what it declares: an update path and an appended element resolve by it, as dynamoose's by its schema.
  */
-/** `caught`: a container under `.catch()`, whose fallback need not line up with the input: nothing restores below it. */
+/** Whether a value parses without the `.catch()` fallback. */
+export type Parses = (value: unknown) => boolean;
+
+/**
+ * `caught`: a container under `.catch()`. Its fallback need not line up with the input, so the restore runs below it
+ * only for a value that parses without the fallback.
+ */
 export type Shape =
   /**
    * `open`: a record under `unknownKeys: 'dynamoose'`, stored as given, whose values keep their undeclared keys
    * (dynamoose's `key.**`). It is the record's shape, opened, for the restore only.
    */
-  | {readonly type: 'value'; readonly open?: Shape}
+  | {readonly type: 'value'; readonly open?: Shape; readonly caught?: Parses}
   | {readonly type: 'date'; readonly storage?: DateStorage}
   | {readonly type: 'set'}
   | {
@@ -31,7 +37,7 @@ export type Shape =
       readonly element: Shape;
       readonly transformed?: true;
       readonly output?: Shape;
-      readonly caught?: true;
+      readonly caught?: Parses;
     }
   | {
       readonly type: 'tuple';
@@ -39,7 +45,7 @@ export type Shape =
       readonly rest?: Shape;
       readonly transformed?: true;
       readonly output?: Shape;
-      readonly caught?: true;
+      readonly caught?: Parses;
     }
   /** `strict`: undeclared keys are kept for the schema to reject (`z.strictObject`). */
   | {
@@ -50,7 +56,7 @@ export type Shape =
       readonly transformed?: true;
       readonly output?: Shape;
       readonly anyInput?: true;
-      readonly caught?: true;
+      readonly caught?: Parses;
     };
 
 export interface SchemaAdapter {
@@ -207,6 +213,9 @@ function anyOf(schemas: readonly StandardSchema[]): StandardSchema {
   };
 }
 
+// Two union options under `.catch()`: which one parsed is unknown, so nothing restores.
+const NEVER_PARSES: Parses = () => false;
+
 function merge(a: Shape, b: Shape): Shape {
   let input: Container;
   if (a.type === 'object' && b.type === 'object') {
@@ -215,7 +224,7 @@ function merge(a: Shape, b: Shape): Shape {
     const rest = a.rest && b.rest ? merge(a.rest, b.rest) : (a.rest ?? b.rest);
     // Either option strict: the union gets the undeclared keys, so Zod rejects or strips them as it would the caller's value.
     const strict = a.strict || b.strict;
-    const caught = a.caught || b.caught;
+    const caught = (a.caught || b.caught) && NEVER_PARSES;
     input = {
       type: 'object',
       fields,
@@ -224,7 +233,7 @@ function merge(a: Shape, b: Shape): Shape {
       ...(caught && {caught})
     };
   } else if (a.type === 'list' && b.type === 'list') {
-    const caught = a.caught || b.caught;
+    const caught = (a.caught || b.caught) && NEVER_PARSES;
     input = {type: 'list', element: merge(a.element, b.element), ...(caught && {caught})};
   } else return a.type === b.type && a.type !== 'tuple' ? a : VALUE;
   return a.transformed || b.transformed
@@ -244,7 +253,7 @@ function openDeep(s: Shape): Shape {
         ...(s.transformed && {transformed: true}),
         ...(s.output && {output: openDeep(s.output)}),
         ...(s.anyInput && {anyInput: true}),
-        ...(s.caught && {caught: true})
+        ...(s.caught && {caught: s.caught})
       };
     case 'list':
       return {
@@ -252,7 +261,7 @@ function openDeep(s: Shape): Shape {
         element: openDeep(s.element),
         ...(s.transformed && {transformed: true}),
         ...(s.output && {output: openDeep(s.output)}),
-        ...(s.caught && {caught: true})
+        ...(s.caught && {caught: s.caught})
       };
     case 'tuple':
       return {
@@ -261,7 +270,7 @@ function openDeep(s: Shape): Shape {
         ...(s.rest && {rest: openDeep(s.rest)}),
         ...(s.transformed && {transformed: true}),
         ...(s.output && {output: openDeep(s.output)}),
-        ...(s.caught && {caught: true})
+        ...(s.caught && {caught: s.caught})
       };
     default:
       return s;
@@ -372,11 +381,15 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
   // string is not read back as a Date. A Date marked with a storage stays one.
   const shapeOf = (s: $ZodType, root = false): Shape => {
     const shape = parsedShapeOf(s, root);
-    if (![...layers(s, true)].some((l) => def(l).type === 'catch')) return shape;
-    if (shape.type === 'value') return VALUE;
-    return shape.type === 'list' || shape.type === 'tuple' || shape.type === 'object'
-      ? {...shape, caught: true}
-      : shape;
+    const caught = [...layers(s, true)].find((l) => def(l).type === 'catch');
+    if (!caught) return shape;
+    const inner: $ZodType = def(caught).innerType;
+    const parses: Parses = (value) => {
+      const r = inner['~standard'].validate(value);
+      return !(r instanceof Promise) && !r.issues;
+    };
+    if (shape.type === 'value') return shape.open ? {...shape, caught: parses} : shape;
+    return isContainer(shape) ? {...shape, caught: parses} : shape;
   };
   const parsedShapeOf = (s: $ZodType, root: boolean): Shape => {
     const shape = shapeOfInput(s, root);

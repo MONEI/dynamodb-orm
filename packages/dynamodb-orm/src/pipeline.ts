@@ -10,7 +10,7 @@ import {
 } from './marshall.js';
 import type {ModelMetadata, Plan, TimestampPlan} from './plan.js';
 import type {Item, StandardResult, StoredItem} from './types.js';
-import type {SchemaAdapter, Shape} from './zod/walk.js';
+import type {Parses, SchemaAdapter, Shape} from './zod/walk.js';
 
 type Walk = (value: unknown) => unknown;
 type Restore = (out: unknown, source: unknown) => unknown;
@@ -21,12 +21,12 @@ type Restore = (out: unknown, source: unknown) => unknown;
 // preprocess, whose output is also what an update path and an appended element resolve by.
 type Node =
   /** `open`: the shape the restore walks below a record stored as given (dynamoose's `key.**`). */
-  | {type: 'value'; open?: Node}
+  | {type: 'value'; open?: Node; caught?: Parses}
   /** A Set holds no path below it. */
   | {type: 'set'}
   | {type: 'date'; storage: DateStorage}
-  | {type: 'list'; element: Node; transformed?: true; output?: Node; caught?: true}
-  | {type: 'tuple'; items: Node[]; rest?: Node; transformed?: true; output?: Node; caught?: true}
+  | {type: 'list'; element: Node; transformed?: true; output?: Node; caught?: Parses}
+  | {type: 'tuple'; items: Node[]; rest?: Node; transformed?: true; output?: Node; caught?: Parses}
   | {
       type: 'object';
       fields: Map<string, Node>;
@@ -35,7 +35,7 @@ type Node =
       transformed?: true;
       output?: Node;
       anyInput?: true;
-      caught?: true;
+      caught?: Parses;
     };
 
 export interface Converters {
@@ -93,7 +93,7 @@ function toNode(s: Shape, storage: DateStorage): Node {
         element: toNode(s.element, storage),
         ...(s.transformed && {transformed: true}),
         ...(s.output && {output: toNode(s.output, storage)}),
-        ...(s.caught && {caught: true})
+        ...(s.caught && {caught: s.caught})
       };
     case 'tuple':
       return {
@@ -102,7 +102,7 @@ function toNode(s: Shape, storage: DateStorage): Node {
         ...(s.rest && {rest: toNode(s.rest, storage)}),
         ...(s.transformed && {transformed: true}),
         ...(s.output && {output: toNode(s.output, storage)}),
-        ...(s.caught && {caught: true})
+        ...(s.caught && {caught: s.caught})
       };
     case 'object':
       return {
@@ -113,10 +113,12 @@ function toNode(s: Shape, storage: DateStorage): Node {
         ...(s.transformed && {transformed: true}),
         ...(s.output && {output: toNode(s.output, storage)}),
         ...(s.anyInput && {anyInput: true}),
-        ...(s.caught && {caught: true})
+        ...(s.caught && {caught: s.caught})
       };
     case 'value':
-      return s.open ? {type: 'value', open: toNode(s.open, storage)} : VALUE;
+      return s.open
+        ? {type: 'value', open: toNode(s.open, storage), ...(s.caught && {caught: s.caught})}
+        : VALUE;
     default:
       return VALUE;
   }
@@ -227,8 +229,16 @@ function compileDrop(node: Node): Walk | undefined {
 
 // Returns `out`, or a copy of it at each level that gains a key: Zod freezes a `.readonly()` output.
 function compileRestore(node: Node): Restore | undefined {
-  // A transform's output, or a catch fallback, need not line up with the input.
-  if (isTransformed(node) || ('caught' in node && node.caught)) return undefined;
+  // A transform's output need not line up with its input.
+  if (isTransformed(node)) return undefined;
+  const restore = compileParsedRestore(node);
+  const {caught} = node as {caught?: Parses};
+  if (!restore || !caught) return restore;
+  // Nor need a catch fallback: only a value that parses without it is restored.
+  return (out, source) => (caught(source) ? restore(out, source) : out);
+}
+
+function compileParsedRestore(node: Node): Restore | undefined {
   switch (node.type) {
     case 'list':
     case 'tuple': {
