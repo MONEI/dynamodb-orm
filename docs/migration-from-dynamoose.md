@@ -261,7 +261,10 @@ await Cart.update({id: 'c1'}, {$REMOVE: {note: null}}); // or $REMOVE: ['note']
   nothing there. A nested write under a parent with its own check or transform is refused: write the whole
   parent. An undeclared nested key is dropped (D8). A truthy default that replaces a nested `$REMOVE` is
   checked, transformed and passed to the `set` hook as a `$SET` of it; a top-level one is written as given, as
-  in dynamoose. A falsy default is not written, so its checks do not run on a remove.
+  in dynamoose. A falsy default is not written, so its checks do not run on a remove. A `$REMOVE` of a
+  required nested key is refused, but a key of a record keyed by any string is optional: removing it is allowed,
+  even when the record's values are required lists or objects. A record keyed by an enum or a literal is
+  exhaustive, so its keys stay required.
 - Without the Zod adapter, updates are not checked against the schema. Standard Schema can only validate a
   whole value.
 - An update with nothing to write throws an `ExpressionError` before sending. dynamoose sends an empty
@@ -582,3 +585,6 @@ dynamodb-orm only, because it drops dynamoose's `a.b` attributes on read (D12).
     No entry: no case of the suite shows it.
 17. **D17. An update with nothing to write** throws before sending. dynamoose 4.2.0 sends an empty
     `UpdateExpression`, and DynamoDB rejects it. No entry: both calls fail.
+18. **D18. An update that removes the `createdAt` timestamp** throws an `ExpressionError`. dynamoose 4.2.0
+    removes the attribute. With a default on the field, this lib would otherwise write the update's time as the
+    creation time.
