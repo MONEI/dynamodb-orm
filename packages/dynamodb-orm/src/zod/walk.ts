@@ -397,6 +397,8 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
           ...(d.rest && {rest: shapeOf(d.rest)})
         };
       case 'record':
+        // A key transform renames keys, so a source key missing from the output is no undeclared key: nothing restores.
+        if (dynamoose && transforms(d.keyType)) return VALUE;
         return dynamoose
           ? {
               type: 'value',

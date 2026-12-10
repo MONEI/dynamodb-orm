@@ -5,7 +5,8 @@ All notable changes to `@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm-code
 ## dynamodb-orm 0.2.2
 
 - Under `unknownKeys: 'dynamoose'`, the values of a `z.record` keep their undeclared keys at any depth, on a whole-item
-  write and on an update, whole or by path, as dynamoose's `key.**` does. Before, Zod stripped them.
+  write and on an update, whole or by path, as dynamoose's `key.**` does. Before, Zod stripped them. A key that a
+  transform of the value takes out stays out, and a record whose key schema transforms is stored as Zod returns it.
 
 ## dynamodb-orm 0.2.1
 

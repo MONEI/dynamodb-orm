@@ -400,6 +400,24 @@ describe('toStoredItem', () => {
     ).toStrictEqual({id: {S: 'x'}, references: {M: {h1: {M: {token: {S: 't'}}}}}});
   });
 
+  it('does not put back the source key of a record whose key schema renames it', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        labels: z.record(
+          z.string().transform((k) => k.toLowerCase()),
+          z.object({v: z.string()})
+        )
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(toStoredItem(plan, {id: 'x', labels: {H1: {v: 'a'}}}, create)).toStrictEqual({
+      id: {S: 'x'},
+      labels: {M: {h1: {M: {v: {S: 'a'}}}}}
+    });
+  });
+
   describe('with a non-Zod schema', () => {
     const plan = planOf(fixtureSchema, {hashKey: 'id', dates: {at: 'seconds'}, timestamps: true});
 
