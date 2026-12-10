@@ -6,6 +6,8 @@ setDefaults({prefix: `${process.env.PROJECT}-${process.env.STAGE}-`});
 // Codebase output at load, which the audit must swallow.
 console.log('SECRET-AT-LOAD');
 process.stdout.write('SECRET-AT-LOAD\n');
+// A logger that builds its own console at load, as the AWS Lambda Powertools logger does.
+new console.Console({stdout: process.stdout, stderr: process.stderr}).log('SECRET-AT-LOAD');
 
 // A check that throws on a value out of range, as a timestamp check can.
 const timestamp = z.number().refine((v) => {

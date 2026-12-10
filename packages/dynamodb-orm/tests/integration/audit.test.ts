@@ -319,7 +319,7 @@ describe('equivalence/local/audit.ts', {timeout: 60_000}, () => {
     expect(output).toContain('records: about 10 items');
     expect(output).toContain('late rejections of async checks: 2');
     // Two writes at load, and two in each of the two parses of the printing transform's row.
-    expect(output).toContain('writes of the codebase, swallowed: 6');
+    expect(output).toContain('writes of the codebase, swallowed: 7');
     expectNoRowData(json, output);
   });
 

@@ -442,8 +442,9 @@ function muteOutput(): void {
     swallowedWrites++;
     return true;
   };
+  // `Console` stays a class: a logger builds its own console from it, over the muted streams.
   for (const k of Object.keys(console) as Array<keyof Console>)
-    if (typeof console[k] === 'function') (console as any)[k] = swallow;
+    if (typeof console[k] === 'function' && k !== 'Console') (console as any)[k] = swallow;
   process.stdout.write = swallow as typeof process.stdout.write;
   process.stderr.write = swallow as typeof process.stderr.write;
 }
