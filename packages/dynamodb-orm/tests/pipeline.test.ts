@@ -348,6 +348,44 @@ describe('toStoredItem', () => {
     });
   });
 
+  it('puts back the undeclared keys dynamoose keeps in the values of a record, at any depth', () => {
+    const reference = z.object({token: z.string(), card: z.object({last4: z.string()}).optional()});
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        references: z.record(z.string(), reference),
+        nested: z.object({lists: z.record(z.string(), z.array(reference))}).optional()
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(
+        plan,
+        {
+          id: 'x',
+          references: {h1: {token: 't', extra: 'k', card: {last4: '1234', brand: 'visa'}}},
+          nested: {lists: {a: [{token: 'u', extra: 1}]}}
+        },
+        create
+      )
+    ).toStrictEqual({
+      id: {S: 'x'},
+      references: {
+        M: {
+          h1: {
+            M: {
+              token: {S: 't'},
+              card: {M: {last4: {S: '1234'}, brand: {S: 'visa'}}},
+              extra: {S: 'k'}
+            }
+          }
+        }
+      },
+      nested: {M: {lists: {M: {a: {L: [{M: {token: {S: 'u'}, extra: {N: '1'}}}]}}}}}
+    });
+  });
+
   describe('with a non-Zod schema', () => {
     const plan = planOf(fixtureSchema, {hashKey: 'id', dates: {at: 'seconds'}, timestamps: true});
 

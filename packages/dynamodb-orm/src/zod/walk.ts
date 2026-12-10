@@ -18,7 +18,8 @@ import type {StandardResult, StandardSchema} from '../types.js';
  * and its output is what it declares: an update path and an appended element resolve by it, as dynamoose's by its schema.
  */
 export type Shape =
-  | {readonly type: 'value'}
+  /** `open`: a record under `unknownKeys: 'dynamoose'`, whose values keep every key (dynamoose's `key.**`). */
+  | {readonly type: 'value'; readonly open?: true}
   | {readonly type: 'date'; readonly storage?: DateStorage}
   | {readonly type: 'set'}
   | {
@@ -115,6 +116,7 @@ export function getDynamoMeta(schema: {
 }
 
 const VALUE: Shape = {type: 'value'};
+const OPEN_VALUE: Shape = {type: 'value', open: true};
 const DATE: Shape = {type: 'date'};
 const SET: Shape = {type: 'set'};
 
@@ -392,7 +394,9 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
           ...(d.rest && {rest: shapeOf(d.rest)})
         };
       case 'record':
-        return dynamoose ? VALUE : {type: 'object', fields: new Map(), rest: shapeOf(d.valueType)};
+        return dynamoose
+          ? OPEN_VALUE
+          : {type: 'object', fields: new Map(), rest: shapeOf(d.valueType)};
       case 'object': {
         const entries = Object.entries<$ZodType>(d.shape);
         const fields = new Map(entries.map(([k, f]) => [k, shapeOf(f)]));

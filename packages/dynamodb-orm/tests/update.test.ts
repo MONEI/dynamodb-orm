@@ -43,6 +43,34 @@ describe('update requests', () => {
     });
   });
 
+  it("keeps the undeclared keys of a record's values under unknownKeys 'dynamoose', also by path", async () => {
+    const Refs = model(
+      'R',
+      z.object({
+        id: z.string(),
+        references: z.record(z.string(), z.object({token: z.string()})).optional()
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+    const whole = await Refs.update(
+      {id: 'a'},
+      // The extra key is what a stored row may hold, not what the type allows.
+      {references: {h1: {token: 't', extra: 'k'} as {token: string}}},
+      {return: 'request'}
+    );
+    expect(whole.ExpressionAttributeValues).toStrictEqual({
+      ':v0': {M: {h1: {M: {token: {S: 't'}, extra: {S: 'k'}}}}}
+    });
+    const byPath = await Refs.update(
+      {id: 'a'},
+      {$SET: {'references.h1': {token: 't', extra: 'k'} as {token: string}}},
+      {return: 'request'}
+    );
+    expect(byPath.ExpressionAttributeValues).toStrictEqual({
+      ':v0': {M: {token: {S: 't'}, extra: {S: 'k'}}}
+    });
+  });
+
   it('appends to a list with $ADD', async () => {
     expect(await Plain.update({id: 'a'}, {$ADD: {list: ['z']}}, {return: 'request'})).toStrictEqual(
       {

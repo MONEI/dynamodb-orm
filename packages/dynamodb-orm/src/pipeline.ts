@@ -20,7 +20,8 @@ type Restore = (out: unknown, source: unknown) => unknown;
 // `output` drives the stored form, the read and the paths, and restore and undefault stop at it. `anyInput`: a
 // preprocess, whose output is also what an update path and an appended element resolve by.
 type Node =
-  | {type: 'value'}
+  /** `open`: every key below is kept, as in dynamoose's `key.**`. */
+  | {type: 'value'; open?: true}
   /** A Set holds no path below it. */
   | {type: 'set'}
   | {type: 'date'; storage: DateStorage}
@@ -76,6 +77,7 @@ export interface Converters {
 }
 
 const VALUE: Node = {type: 'value'};
+const OPEN_VALUE: Node = {type: 'value', open: true};
 const SET: Node = {type: 'set'};
 const isObject = (v: unknown): v is Item => typeof v === 'object' && v !== null && isPlainObject(v);
 
@@ -110,6 +112,8 @@ function toNode(s: Shape, storage: DateStorage): Node {
         ...(s.output && {output: toNode(s.output, storage)}),
         ...(s.anyInput && {anyInput: true})
       };
+    case 'value':
+      return s.open ? OPEN_VALUE : VALUE;
     default:
       return VALUE;
   }
@@ -271,9 +275,36 @@ function compileRestore(node: Node): Restore | undefined {
         return res;
       };
     }
+    case 'value':
+      return node.open ? restoreAll : undefined;
     default:
       return undefined;
   }
+}
+
+// Below dynamoose's `key.**` every key is kept: puts back each key of `source` that `out` lacks, at any depth.
+function restoreAll(out: unknown, source: unknown): unknown {
+  if (Array.isArray(out) && Array.isArray(source)) {
+    if (out.length !== source.length) return out;
+    let res = out;
+    for (let i = 0; i < out.length; i++) {
+      const v = restoreAll(out[i], source[i]);
+      if (v === out[i]) continue;
+      if (res === out) res = [...out];
+      res[i] = v;
+    }
+    return res;
+  }
+  if (!isObject(out) || !isObject(source)) return out;
+  let res = out;
+  for (const k of Object.keys(source)) {
+    const v = Object.hasOwn(out, k) ? restoreAll(out[k], source[k]) : source[k];
+    if (Object.hasOwn(out, k) && v === out[k]) continue;
+    guardKey(k);
+    if (res === out) res = {...out};
+    res[k] = v;
+  }
+  return res;
 }
 
 function compileToStored(node: Node, input = false): Walk | undefined {

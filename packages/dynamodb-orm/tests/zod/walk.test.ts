@@ -194,12 +194,14 @@ describe('describe', () => {
         }),
         closed: z.object({x: z.string()})
       });
+      // A record keeps every key of its values (dynamoose's `key.**`).
+      const record = {type: 'value', open: true};
       expect(zodAdapter(schema, 'dynamoose').describe()).toStrictEqual(
         object({
-          top: value,
+          top: record,
           a: object(
             {
-              meta: value,
+              meta: record,
               b: object({c: date}, value),
               l: {type: 'list', element: object({d: value}, value)}
             },
