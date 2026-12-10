@@ -616,6 +616,29 @@ describe('toStoredItem', () => {
     ).toStrictEqual({id: {S: 'x'}, refs: {M: {a: {M: {v: {S: 'outer'}}}}}});
   });
 
+  it('runs no overwrite callback below a catch more often than the parse does', () => {
+    let calls = 0;
+    const schema = z.object({
+      id: z.string(),
+      meta: z
+        .object({
+          tags: z.record(z.string(), z.string()),
+          v: z.string().overwrite((v) => {
+            calls++;
+            return v;
+          })
+        })
+        .catch({tags: {}, v: 'fallback'})
+    });
+    const item = {id: 'x', meta: {tags: {a: 'b'}, v: 'a'}};
+    toStoredItem(planOf(schema, {hashKey: 'id', unknownKeys: 'zod'}), item, create);
+    const parseCalls = calls;
+    calls = 0;
+    toStoredItem(planOf(schema, {hashKey: 'id', unknownKeys: 'dynamoose'}), item, create);
+
+    expect(calls).toBe(parseCalls);
+  });
+
   it('runs no refine below a catch more often than the parse does, and restores nothing below it', async () => {
     let calls = 0;
     const schema = z.object({

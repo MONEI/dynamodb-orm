@@ -377,7 +377,9 @@ function parsesPlainly(s: $ZodType, seen = new Set<$ZodType>()): boolean {
   const d = def(s);
   if (['catch', 'custom', 'function', 'lazy', 'promise', 'transform'].includes(d.type))
     return false;
-  if ((d.checks ?? []).some((c: $ZodType) => def(c).check === 'custom')) return false;
+  // A refine and an overwrite check run a callback, which a second parse would run again.
+  if ((d.checks ?? []).some((c: $ZodType) => ['custom', 'overwrite'].includes(def(c).check)))
+    return false;
   const children: $ZodType[] = [
     d.innerType,
     d.in,
