@@ -370,6 +370,32 @@ function transforms(s: $ZodType): boolean {
   });
 }
 
+// No refine, transform or schema whose parse can run code of its own anywhere below `s`, including another catch.
+function parsesPlainly(s: $ZodType, seen = new Set<$ZodType>()): boolean {
+  if (seen.has(s)) return true;
+  seen.add(s);
+  const d = def(s);
+  if (['catch', 'custom', 'function', 'lazy', 'promise', 'transform'].includes(d.type))
+    return false;
+  if ((d.checks ?? []).some((c: $ZodType) => def(c).check === 'custom')) return false;
+  const children: $ZodType[] = [
+    d.innerType,
+    d.in,
+    d.out,
+    d.element,
+    d.keyType,
+    d.valueType,
+    d.catchall,
+    d.rest,
+    d.left,
+    d.right,
+    ...(d.options ?? []),
+    ...(d.items ?? []),
+    ...Object.values<$ZodType>(d.shape ?? {})
+  ].filter(Boolean);
+  return children.every((c) => parsesPlainly(c, seen));
+}
+
 // A plain string, enum, literal or template literal key with no overwrite check returns each key as given.
 function keepsKeys(s: $ZodType): boolean {
   const d = def(s);
@@ -393,13 +419,17 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
   // string is not read back as a Date. A Date marked with a storage stays one.
   const shapeOf = (s: $ZodType, root = false): Shape => {
     const shape = parsedShapeOf(s, root);
-    const caught = [...layers(s, true)].find((l) => def(l).type === 'catch');
+    // The innermost catch: an outer one sees no issues when an inner fallback is used.
+    const caught = [...layers(s, true)].filter((l) => def(l).type === 'catch').at(-1);
     if (!caught) return shape;
     const inner: $ZodType = def(caught).innerType;
-    const parses: Parses = (value) => {
-      const r = inner['~standard'].validate(value);
-      return !(r instanceof Promise) && !r.issues;
-    };
+    // A second parse that may run a refine or a transform could start async work no caller awaits: fail closed.
+    const parses: Parses = parsesPlainly(inner)
+      ? (value) => {
+          const r = inner['~standard'].validate(value);
+          return !(r instanceof Promise) && !r.issues;
+        }
+      : NEVER_PARSES;
     if (shape.type === 'value') return shape.open ? {...shape, caught: parses} : shape;
     return isContainer(shape) ? {...shape, caught: parses} : shape;
   };

@@ -581,6 +581,43 @@ describe('toStoredItem', () => {
     });
   });
 
+  it('restores nothing below a catch whose inner catch fallback was used', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        refs: z.record(z.string(), z.object({v: z.number()}).catch({v: 0}).catch({v: 1}))
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(toStoredItem(plan, {id: 'x', refs: {h1: {v: 'bad', extra: 'e'}}}, create)).toStrictEqual(
+      {id: {S: 'x'}, refs: {M: {h1: {M: {v: {N: '0'}}}}}}
+    );
+  });
+
+  it('runs no refine below a catch more often than the parse does, and restores nothing below it', async () => {
+    let calls = 0;
+    const schema = z.object({
+      id: z.string(),
+      meta: z
+        .object({tags: z.record(z.string(), z.string())})
+        .refine(async () => {
+          calls++;
+          return true;
+        })
+        .catch({tags: {}})
+    });
+    const item = {id: 'x', meta: {tags: {a: 'v'}, extra: 'e'}};
+    await toStoredItem(planOf(schema, {hashKey: 'id', unknownKeys: 'zod'}), item, create);
+    const parseCalls = calls;
+    calls = 0;
+
+    expect(
+      await toStoredItem(planOf(schema, {hashKey: 'id', unknownKeys: 'dynamoose'}), item, create)
+    ).toStrictEqual({id: {S: 'x'}, meta: {M: {tags: {M: {a: {S: 'v'}}}}}});
+    expect(calls).toBe(parseCalls);
+  });
+
   describe('with a non-Zod schema', () => {
     const plan = planOf(fixtureSchema, {hashKey: 'id', dates: {at: 'seconds'}, timestamps: true});
 

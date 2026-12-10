@@ -347,8 +347,8 @@ The `unknownKeys` option chooses which schemas open one:
   a `z.record()` keep their unknown keys too, also on a `$SET` of one entry. This holds only for a record whose key
   schema is a plain string, enum, literal or template literal with no overwrite check, and only when Zod returns
   every key it was given. Any other record, and a union of records, is stored as Zod returns it. Nothing is put
-  back below a transform, or below a `.catch()` whose fallback was used. Below a `.catch()` whose schema has an
-  async check, the unknown keys are dropped: the restore checks the parse synchronously.
+  back below a transform, or below a `.catch()` whose fallback was used. Below a `.catch()` whose schema holds a refine, a transform or
+  another `.catch()`, the unknown keys are dropped: telling a fallback from a parse would run that code again.
 
 Use `'dynamoose'` when you convert schemas yourself from code that already maps Zod to dynamoose. In both
 modes, a top-level `$SET` of an undeclared attribute is dropped, as in dynamoose. Without the Zod adapter,
