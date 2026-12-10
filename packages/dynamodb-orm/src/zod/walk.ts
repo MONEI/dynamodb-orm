@@ -376,6 +376,14 @@ const isCodec = (s: $ZodType): boolean => {
   return d.type === 'pipe' && (d.transform !== undefined || d.reverseTransform !== undefined);
 };
 
+// An overwrite check or a codec on any layer of `s`, both ends of each pipe included.
+function rebuilds(s: $ZodType): boolean {
+  const d = def(s);
+  if (hasCallbackCheck(s, ['overwrite']) || isCodec(s)) return true;
+  if (WRAPPERS.has(d.type)) return rebuilds(d.innerType);
+  return d.type === 'pipe' && (rebuilds(d.in) || rebuilds(d.out));
+}
+
 function hasCallbackCheck(s: $ZodType, kinds: readonly string[]): boolean {
   return (def(s).checks ?? []).some((c: $ZodType) => kinds.includes(def(c).check));
 }
@@ -443,8 +451,7 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
     const canRestore = shape.type === 'value' ? shape.open !== undefined : isContainer(shape);
     if (!canRestore) return shape;
     // An overwrite check or a codec can reorder or rebuild the value, so its output need not line up with the input.
-    if ([...layers(s, true)].some((l) => hasCallbackCheck(l, ['overwrite']) || isCodec(l)))
-      return {...shape, caught: NEVER_PARSES} as Shape;
+    if (rebuilds(s)) return {...shape, caught: NEVER_PARSES} as Shape;
     // The outermost catch: any catch below it makes its schema not plain, so nothing restores.
     const caught = [...layers(s, true)].find((l) => def(l).type === 'catch');
     if (!caught) return shape;

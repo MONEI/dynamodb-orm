@@ -689,6 +689,30 @@ describe('toStoredItem', () => {
     expect(calls).toBe(parseCalls);
   });
 
+  it('restores nothing in a value whose pipe input has an overwrite check that reorders it', () => {
+    const element = z.object({v: z.string()});
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        refs: z.record(
+          z.string(),
+          z
+            .array(element)
+            .overwrite((a) => [...a].reverse())
+            .pipe(z.array(element))
+        )
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', refs: {h1: [{v: 'A', extra: 'e'}, {v: 'B'}]}}, create)
+    ).toStrictEqual({
+      id: {S: 'x'},
+      refs: {M: {h1: {L: [{M: {v: {S: 'B'}}}, {M: {v: {S: 'A'}}}]}}}
+    });
+  });
+
   it('calls no default factory below a catch more often than the parse does', () => {
     let calls = 0;
     const schema = z.object({
