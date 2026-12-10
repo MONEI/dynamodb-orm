@@ -370,6 +370,12 @@ function transforms(s: $ZodType): boolean {
   });
 }
 
+// A codec is a pipe that holds its own decode and encode callbacks.
+const isCodec = (s: $ZodType): boolean => {
+  const d = def(s);
+  return d.type === 'pipe' && (d.transform !== undefined || d.reverseTransform !== undefined);
+};
+
 function hasCallbackCheck(s: $ZodType, kinds: readonly string[]): boolean {
   return (def(s).checks ?? []).some((c: $ZodType) => kinds.includes(def(c).check));
 }
@@ -390,7 +396,7 @@ function parsesPlainly(s: $ZodType, seen = new Set<$ZodType>()): boolean {
     'promise',
     'transform'
   ];
-  if (runsCode.includes(d.type)) return false;
+  if (runsCode.includes(d.type) || isCodec(s)) return false;
   // A refine and an overwrite check run a callback, which a second parse would run again.
   if (hasCallbackCheck(s, ['custom', 'overwrite'])) return false;
   const children: $ZodType[] = [
@@ -436,8 +442,8 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
     const shape = parsedShapeOf(s, root);
     const canRestore = shape.type === 'value' ? shape.open !== undefined : isContainer(shape);
     if (!canRestore) return shape;
-    // An overwrite check can reorder or rebuild the value, so its output need not line up with the input.
-    if ([...layers(s, true)].some((l) => hasCallbackCheck(l, ['overwrite'])))
+    // An overwrite check or a codec can reorder or rebuild the value, so its output need not line up with the input.
+    if ([...layers(s, true)].some((l) => hasCallbackCheck(l, ['overwrite']) || isCodec(l)))
       return {...shape, caught: NEVER_PARSES} as Shape;
     // The outermost catch: any catch below it makes its schema not plain, so nothing restores.
     const caught = [...layers(s, true)].find((l) => def(l).type === 'catch');

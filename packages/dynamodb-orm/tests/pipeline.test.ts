@@ -659,6 +659,36 @@ describe('toStoredItem', () => {
     });
   });
 
+  it('runs no codec below a catch more often than the parse does, and restores nothing below it', () => {
+    let calls = 0;
+    const schema = z.object({
+      id: z.string(),
+      refs: z.record(
+        z.string(),
+        z
+          .object({
+            v: z.codec(z.string(), z.string(), {
+              decode: (s) => {
+                calls++;
+                return s;
+              },
+              encode: (s) => s
+            })
+          })
+          .catch({v: 'fallback'})
+      )
+    });
+    const item = {id: 'x', refs: {h1: {v: 'a', extra: 'e'}}};
+    toStoredItem(planOf(schema, {hashKey: 'id', unknownKeys: 'zod'}), item, create);
+    const parseCalls = calls;
+    calls = 0;
+
+    expect(
+      toStoredItem(planOf(schema, {hashKey: 'id', unknownKeys: 'dynamoose'}), item, create)
+    ).toStrictEqual({id: {S: 'x'}, refs: {M: {h1: {M: {v: {S: 'a'}}}}}});
+    expect(calls).toBe(parseCalls);
+  });
+
   it('calls no default factory below a catch more often than the parse does', () => {
     let calls = 0;
     const schema = z.object({
