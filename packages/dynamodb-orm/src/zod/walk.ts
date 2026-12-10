@@ -235,6 +235,9 @@ function merge(a: Shape, b: Shape): Shape {
   } else if (a.type === 'list' && b.type === 'list') {
     const caught = (a.caught || b.caught) && NEVER_PARSES;
     input = {type: 'list', element: merge(a.element, b.element), ...(caught && {caught})};
+  } else if (a.type === 'value' && b.type === 'value') {
+    // Two union options that hold records: which one parsed is unknown, so nothing restores.
+    return a === b || (!a.open && !b.open) ? a : VALUE;
   } else return a.type === b.type && a.type !== 'tuple' ? a : VALUE;
   return a.transformed || b.transformed
     ? transformed(input, merge(a.output ?? a, b.output ?? b))
@@ -367,6 +370,15 @@ function transforms(s: $ZodType): boolean {
   });
 }
 
+function rewritesKeys(s: $ZodType): boolean {
+  return (
+    transforms(s) ||
+    [...layers(s, true)].some((l) =>
+      (def(l).checks ?? []).some((c: $ZodType) => def(c).check === 'overwrite')
+    )
+  );
+}
+
 const inputEnd = (s: $ZodType, declared = false): $ZodType => {
   let last = s;
   for (last of layers(s, true, declared));
@@ -435,8 +447,8 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
           ...(d.rest && {rest: shapeOf(d.rest)})
         };
       case 'record':
-        // A key transform can swap keys, which no check on the output finds: nothing restores.
-        if (dynamoose && transforms(d.keyType)) return VALUE;
+        // A key transform or overwrite check can swap keys, which no check on the output finds: nothing restores.
+        if (dynamoose && rewritesKeys(d.keyType)) return VALUE;
         return dynamoose
           ? {
               type: 'value',

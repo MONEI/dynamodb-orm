@@ -516,6 +516,48 @@ describe('toStoredItem', () => {
     });
   });
 
+  it('restores nothing in a record whose key overwrite check swaps two keys', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        labels: z.record(
+          z.string().overwrite((k) => (k === 'a' ? 'b' : k === 'b' ? 'a' : k)),
+          z.object({v: z.string()})
+        )
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', labels: {a: {v: 'A', extra: 'e'}, b: {v: 'B'}}}, create)
+    ).toStrictEqual({
+      id: {S: 'x'},
+      labels: {M: {b: {M: {v: {S: 'A'}}}, a: {M: {v: {S: 'B'}}}}}
+    });
+  });
+
+  it('restores nothing in a union of records, as the option that parsed is unknown', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        refs: z.union([
+          z.record(z.string(), z.object({kind: z.literal('a')})),
+          z.record(
+            z.string(),
+            z
+              .object({kind: z.literal('b'), secret: z.string()})
+              .transform(({secret: _secret, ...kept}) => kept)
+          )
+        ])
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', refs: {h1: {kind: 'b', secret: 's'}}}, create)
+    ).toStrictEqual({id: {S: 'x'}, refs: {M: {h1: {M: {kind: {S: 'b'}}}}}});
+  });
+
   describe('with a non-Zod schema', () => {
     const plan = planOf(fixtureSchema, {hashKey: 'id', dates: {at: 'seconds'}, timestamps: true});
 
