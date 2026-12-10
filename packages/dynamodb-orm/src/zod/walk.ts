@@ -77,6 +77,8 @@ export interface SchemaAdapter {
   nullable(path: readonly Segment[]): boolean;
   /** The schema at `path` has its own checks or transform, so it can only judge a whole value: a partial write under it is refused. */
   hasRule(path: readonly Segment[]): boolean;
+  /** `path` names a key of a record whose keys are optional (any key type but an enum or a literal), so it may be removed. */
+  isOptionalEntry(path: readonly Segment[]): boolean;
   /** The DynamoDB scalar type a key attribute at `path` has, when the schema gives exactly one. */
   keyType(path: readonly Segment[]): 'S' | 'N' | undefined;
   describe(): Shape;
@@ -642,6 +644,16 @@ export function zodAdapter(standard: StandardSchema, unknownKeys: UnknownKeys): 
         }
       }
       return false;
+    },
+    isOptionalEntry(path) {
+      const key = path.at(-1);
+      if (typeof key !== 'string' || path.length < 2) return false;
+      // Zod 4 makes a record keyed by an enum or a literal exhaustive: each of those keys is required.
+      const exhaustive = (d: Def) => ['enum', 'literal'].includes(def(unwrap(d.keyType)).type);
+      return candidates(path.slice(0, -1), true).some((s) => {
+        const d = def(inputEnd(s));
+        return d.type === 'record' && !exhaustive(d);
+      });
     },
     keyType(path) {
       const types = new Set(candidates(path).map(storedScalarOf));
