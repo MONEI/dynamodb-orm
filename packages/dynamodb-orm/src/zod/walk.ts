@@ -17,19 +17,16 @@ import type {StandardResult, StandardSchema} from '../types.js';
  * A transform that takes any value (`z.preprocess`) has no input shape: `anyInput` marks it. Its input is kept whole,
  * and its output is what it declares: an update path and an appended element resolve by it, as dynamoose's by its schema.
  */
-/** Whether a value parses without the `.catch()` fallback. */
-export type Parses = (value: unknown) => boolean;
-
 /**
- * `caught`: a container under `.catch()`. Its fallback need not line up with the input, so the restore runs below it
- * only for a value that parses without the fallback.
+ * `barrier`: a container whose output need not line up with its input (a `.catch()` fallback, an overwrite check,
+ * a codec), so nothing restores below it.
  */
 export type Shape =
   /**
    * `open`: a record under `unknownKeys: 'dynamoose'`, stored as given, whose values keep their undeclared keys
    * (dynamoose's `key.**`). It is the record's shape, opened, for the restore only.
    */
-  | {readonly type: 'value'; readonly open?: Shape; readonly caught?: Parses}
+  | {readonly type: 'value'; readonly open?: Shape; readonly barrier?: true}
   | {readonly type: 'date'; readonly storage?: DateStorage}
   | {readonly type: 'set'}
   | {
@@ -37,7 +34,7 @@ export type Shape =
       readonly element: Shape;
       readonly transformed?: true;
       readonly output?: Shape;
-      readonly caught?: Parses;
+      readonly barrier?: true;
     }
   | {
       readonly type: 'tuple';
@@ -45,7 +42,7 @@ export type Shape =
       readonly rest?: Shape;
       readonly transformed?: true;
       readonly output?: Shape;
-      readonly caught?: Parses;
+      readonly barrier?: true;
     }
   /** `strict`: undeclared keys are kept for the schema to reject (`z.strictObject`). */
   | {
@@ -56,7 +53,7 @@ export type Shape =
       readonly transformed?: true;
       readonly output?: Shape;
       readonly anyInput?: true;
-      readonly caught?: Parses;
+      readonly barrier?: true;
     };
 
 export interface SchemaAdapter {
@@ -213,9 +210,6 @@ function anyOf(schemas: readonly StandardSchema[]): StandardSchema {
   };
 }
 
-// Two union options under `.catch()`: which one parsed is unknown, so nothing restores.
-const NEVER_PARSES: Parses = () => false;
-
 function merge(a: Shape, b: Shape): Shape {
   let input: Container;
   if (a.type === 'object' && b.type === 'object') {
@@ -224,17 +218,17 @@ function merge(a: Shape, b: Shape): Shape {
     const rest = a.rest && b.rest ? merge(a.rest, b.rest) : (a.rest ?? b.rest);
     // Either option strict: the union gets the undeclared keys, so Zod rejects or strips them as it would the caller's value.
     const strict = a.strict || b.strict;
-    const caught = (a.caught || b.caught) && NEVER_PARSES;
+    const barrier = a.barrier || b.barrier;
     input = {
       type: 'object',
       fields,
       ...(rest && {rest}),
       ...(strict && {strict}),
-      ...(caught && {caught})
+      ...(barrier && {barrier})
     };
   } else if (a.type === 'list' && b.type === 'list') {
-    const caught = (a.caught || b.caught) && NEVER_PARSES;
-    input = {type: 'list', element: merge(a.element, b.element), ...(caught && {caught})};
+    const barrier = a.barrier || b.barrier;
+    input = {type: 'list', element: merge(a.element, b.element), ...(barrier && {barrier})};
   } else if (a.type === 'value' && b.type === 'value') {
     // Two union options that hold records: which one parsed is unknown, so nothing restores.
     return a === b || (!a.open && !b.open) ? a : VALUE;
@@ -256,7 +250,7 @@ function openDeep(s: Shape): Shape {
         ...(s.transformed && {transformed: true}),
         ...(s.output && {output: openDeep(s.output)}),
         ...(s.anyInput && {anyInput: true}),
-        ...(s.caught && {caught: s.caught})
+        ...(s.barrier && {barrier: true})
       };
     case 'list':
       return {
@@ -264,7 +258,7 @@ function openDeep(s: Shape): Shape {
         element: openDeep(s.element),
         ...(s.transformed && {transformed: true}),
         ...(s.output && {output: openDeep(s.output)}),
-        ...(s.caught && {caught: s.caught})
+        ...(s.barrier && {barrier: true})
       };
     case 'tuple':
       return {
@@ -273,7 +267,7 @@ function openDeep(s: Shape): Shape {
         ...(s.rest && {rest: openDeep(s.rest)}),
         ...(s.transformed && {transformed: true}),
         ...(s.output && {output: openDeep(s.output)}),
-        ...(s.caught && {caught: s.caught})
+        ...(s.barrier && {barrier: true})
       };
     default:
       return s;
@@ -376,53 +370,16 @@ const isCodec = (s: $ZodType): boolean => {
   return d.type === 'pipe' && (d.transform !== undefined || d.reverseTransform !== undefined);
 };
 
-// An overwrite check or a codec on any layer of `s`, both ends of each pipe included.
-function rebuilds(s: $ZodType): boolean {
+// A catch, an overwrite check or a codec on any layer of `s`, both ends of each pipe included.
+function breaksRestore(s: $ZodType): boolean {
   const d = def(s);
-  if (hasCallbackCheck(s, ['overwrite']) || isCodec(s)) return true;
-  if (WRAPPERS.has(d.type)) return rebuilds(d.innerType);
-  return d.type === 'pipe' && (rebuilds(d.in) || rebuilds(d.out));
+  if (d.type === 'catch' || hasCallbackCheck(s, ['overwrite']) || isCodec(s)) return true;
+  if (WRAPPERS.has(d.type)) return breaksRestore(d.innerType);
+  return d.type === 'pipe' && (breaksRestore(d.in) || breaksRestore(d.out));
 }
 
 function hasCallbackCheck(s: $ZodType, kinds: readonly string[]): boolean {
   return (def(s).checks ?? []).some((c: $ZodType) => kinds.includes(def(c).check));
-}
-
-// No refine, transform or schema whose parse can run code of its own anywhere below `s`, including another catch.
-function parsesPlainly(s: $ZodType, seen = new Set<$ZodType>()): boolean {
-  if (seen.has(s)) return true;
-  seen.add(s);
-  const d = def(s);
-  // A default or prefault may call a factory, which a second parse would call again.
-  const runsCode = [
-    'catch',
-    'custom',
-    'default',
-    'function',
-    'lazy',
-    'prefault',
-    'promise',
-    'transform'
-  ];
-  if (runsCode.includes(d.type) || isCodec(s)) return false;
-  // A refine and an overwrite check run a callback, which a second parse would run again.
-  if (hasCallbackCheck(s, ['custom', 'overwrite'])) return false;
-  const children: $ZodType[] = [
-    d.innerType,
-    d.in,
-    d.out,
-    d.element,
-    d.keyType,
-    d.valueType,
-    d.catchall,
-    d.rest,
-    d.left,
-    d.right,
-    ...(d.options ?? []),
-    ...(d.items ?? []),
-    ...Object.values<$ZodType>(d.shape ?? {})
-  ].filter(Boolean);
-  return children.every((c) => parsesPlainly(c, seen));
 }
 
 // A plain string, enum, literal or template literal key with no overwrite check returns each key as given.
@@ -450,20 +407,7 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
     const shape = parsedShapeOf(s, root);
     const canRestore = shape.type === 'value' ? shape.open !== undefined : isContainer(shape);
     if (!canRestore) return shape;
-    // An overwrite check or a codec can reorder or rebuild the value, so its output need not line up with the input.
-    if (rebuilds(s)) return {...shape, caught: NEVER_PARSES} as Shape;
-    // The outermost catch: any catch below it makes its schema not plain, so nothing restores.
-    const caught = [...layers(s, true)].find((l) => def(l).type === 'catch');
-    if (!caught) return shape;
-    const inner: $ZodType = def(caught).innerType;
-    // A second parse that may run a refine or a transform could start async work no caller awaits: fail closed.
-    const parses: Parses = parsesPlainly(inner)
-      ? (value) => {
-          const r = inner['~standard'].validate(value);
-          return !(r instanceof Promise) && !r.issues;
-        }
-      : NEVER_PARSES;
-    return {...shape, caught: parses} as Shape;
+    return breaksRestore(s) ? ({...shape, barrier: true} as Shape) : shape;
   };
   const parsedShapeOf = (s: $ZodType, root: boolean): Shape => {
     const shape = shapeOfInput(s, root);

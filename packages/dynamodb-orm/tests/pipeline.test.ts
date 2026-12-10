@@ -463,7 +463,7 @@ describe('toStoredItem', () => {
     ).toStrictEqual({id: {S: 'x'}, counts: {M: {}}, meta: {M: {tags: {M: {}}}}});
   });
 
-  it('keeps the undeclared keys below a catch when the value parses without the fallback', () => {
+  it('restores nothing below a catch, also when the value parses without the fallback', () => {
     const plan = planOf(
       z.object({
         id: z.string(),
@@ -474,7 +474,7 @@ describe('toStoredItem', () => {
 
     expect(
       toStoredItem(plan, {id: 'x', meta: {tags: {a: 'v'}, extra: 'keep'}}, create)
-    ).toStrictEqual({id: {S: 'x'}, meta: {M: {tags: {M: {a: {S: 'v'}}}, extra: {S: 'keep'}}}});
+    ).toStrictEqual({id: {S: 'x'}, meta: {M: {tags: {M: {a: {S: 'v'}}}}}});
   });
 
   it('restores nothing in a record whose key schema merges two source keys', () => {
@@ -581,64 +581,6 @@ describe('toStoredItem', () => {
     });
   });
 
-  it('restores nothing below a catch whose inner catch fallback was used', () => {
-    const plan = planOf(
-      z.object({
-        id: z.string(),
-        refs: z.record(z.string(), z.object({v: z.number()}).catch({v: 0}).catch({v: 1}))
-      }),
-      {hashKey: 'id', unknownKeys: 'dynamoose'}
-    );
-
-    expect(toStoredItem(plan, {id: 'x', refs: {h1: {v: 'bad', extra: 'e'}}}, create)).toStrictEqual(
-      {id: {S: 'x'}, refs: {M: {h1: {M: {v: {N: '0'}}}}}}
-    );
-  });
-
-  it('restores nothing below a catch whose schema refines an inner catch', () => {
-    const plan = planOf(
-      z.object({
-        id: z.string(),
-        refs: z.record(
-          z.string(),
-          z
-            .object({v: z.string()})
-            .catch({v: 'inner'})
-            .refine(() => false)
-            .catch({v: 'outer'})
-        )
-      }),
-      {hashKey: 'id', unknownKeys: 'dynamoose'}
-    );
-
-    expect(
-      toStoredItem(plan, {id: 'x', refs: {a: {v: 'valid', extra: 'e'}}}, create)
-    ).toStrictEqual({id: {S: 'x'}, refs: {M: {a: {M: {v: {S: 'outer'}}}}}});
-  });
-
-  it('runs no overwrite callback below a catch more often than the parse does', () => {
-    let calls = 0;
-    const schema = z.object({
-      id: z.string(),
-      meta: z
-        .object({
-          tags: z.record(z.string(), z.string()),
-          v: z.string().overwrite((v) => {
-            calls++;
-            return v;
-          })
-        })
-        .catch({tags: {}, v: 'fallback'})
-    });
-    const item = {id: 'x', meta: {tags: {a: 'b'}, v: 'a'}};
-    toStoredItem(planOf(schema, {hashKey: 'id', unknownKeys: 'zod'}), item, create);
-    const parseCalls = calls;
-    calls = 0;
-    toStoredItem(planOf(schema, {hashKey: 'id', unknownKeys: 'dynamoose'}), item, create);
-
-    expect(calls).toBe(parseCalls);
-  });
-
   it('restores nothing in a value whose overwrite check reorders it', () => {
     const plan = planOf(
       z.object({
@@ -659,34 +601,25 @@ describe('toStoredItem', () => {
     });
   });
 
-  it('runs no codec below a catch more often than the parse does, and restores nothing below it', () => {
-    let calls = 0;
-    const schema = z.object({
-      id: z.string(),
-      refs: z.record(
-        z.string(),
-        z
-          .object({
-            v: z.codec(z.string(), z.string(), {
-              decode: (s) => {
-                calls++;
-                return s;
-              },
-              encode: (s) => s
-            })
-          })
-          .catch({v: 'fallback'})
-      )
-    });
-    const item = {id: 'x', refs: {h1: {v: 'a', extra: 'e'}}};
-    toStoredItem(planOf(schema, {hashKey: 'id', unknownKeys: 'zod'}), item, create);
-    const parseCalls = calls;
-    calls = 0;
+  it('restores nothing in a value whose codec reorders it', () => {
+    const list = z.array(z.object({v: z.string()}));
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        refs: z.record(
+          z.string(),
+          z.codec(list, list, {decode: (a) => [...a].reverse(), encode: (a) => [...a].reverse()})
+        )
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
 
     expect(
-      toStoredItem(planOf(schema, {hashKey: 'id', unknownKeys: 'dynamoose'}), item, create)
-    ).toStrictEqual({id: {S: 'x'}, refs: {M: {h1: {M: {v: {S: 'a'}}}}}});
-    expect(calls).toBe(parseCalls);
+      toStoredItem(plan, {id: 'x', refs: {h1: [{v: 'A', extra: 'e'}, {v: 'B'}]}}, create)
+    ).toStrictEqual({
+      id: {S: 'x'},
+      refs: {M: {h1: {L: [{M: {v: {S: 'B'}}}, {M: {v: {S: 'A'}}}]}}}
+    });
   });
 
   it('restores nothing in a value whose pipe input has an overwrite check that reorders it', () => {
@@ -711,54 +644,6 @@ describe('toStoredItem', () => {
       id: {S: 'x'},
       refs: {M: {h1: {L: [{M: {v: {S: 'B'}}}, {M: {v: {S: 'A'}}}]}}}
     });
-  });
-
-  it('calls no default factory below a catch more often than the parse does', () => {
-    let calls = 0;
-    const schema = z.object({
-      id: z.string(),
-      refs: z.record(
-        z.string(),
-        z
-          .object({
-            v: z.string().default(() => {
-              calls++;
-              return 'made';
-            })
-          })
-          .catch({v: 'fallback'})
-      )
-    });
-    const item = {id: 'x', refs: {h1: {extra: 'e'}}};
-    toStoredItem(planOf(schema, {hashKey: 'id', unknownKeys: 'zod'}), item, create);
-    const parseCalls = calls;
-    calls = 0;
-    toStoredItem(planOf(schema, {hashKey: 'id', unknownKeys: 'dynamoose'}), item, create);
-
-    expect(calls).toBe(parseCalls);
-  });
-
-  it('runs no refine below a catch more often than the parse does, and restores nothing below it', async () => {
-    let calls = 0;
-    const schema = z.object({
-      id: z.string(),
-      meta: z
-        .object({tags: z.record(z.string(), z.string())})
-        .refine(async () => {
-          calls++;
-          return true;
-        })
-        .catch({tags: {}})
-    });
-    const item = {id: 'x', meta: {tags: {a: 'v'}, extra: 'e'}};
-    await toStoredItem(planOf(schema, {hashKey: 'id', unknownKeys: 'zod'}), item, create);
-    const parseCalls = calls;
-    calls = 0;
-
-    expect(
-      await toStoredItem(planOf(schema, {hashKey: 'id', unknownKeys: 'dynamoose'}), item, create)
-    ).toStrictEqual({id: {S: 'x'}, meta: {M: {tags: {M: {a: {S: 'v'}}}}}});
-    expect(calls).toBe(parseCalls);
   });
 
   describe('with a non-Zod schema', () => {
