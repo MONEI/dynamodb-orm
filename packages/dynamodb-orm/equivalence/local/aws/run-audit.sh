@@ -10,7 +10,8 @@ set -euo pipefail
 pkg="$(cd "$(dirname "$0")/../../.." && pwd)"
 root="$(git -C "$pkg" rev-parse --show-toplevel)"
 stack=orm-equivalence-audit
-bucket="$(aws cloudformation describe-stacks --stack-name "$stack" --query 'Stacks[0].Outputs[?OutputKey==`Bucket`].OutputValue' --output text)"
+# AUDIT_BUCKET names the bucket of a job made without the stack (same resources, created by hand).
+bucket="${AUDIT_BUCKET:-$(aws cloudformation describe-stacks --stack-name "$stack" --query 'Stacks[0].Outputs[?OutputKey==`Bucket`].OutputValue' --output text)}"
 
 env='[]'
 for pair in "$@"; do
