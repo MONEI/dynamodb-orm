@@ -468,6 +468,19 @@ describe('equivalence/local/audit.ts', {timeout: 60_000}, () => {
     expect(sampled).toBe(true);
     expect(rows).toBeGreaterThan(0);
     expect(rows).toBeLessThan(RESUMED.rows);
+    // The read meter counts the same rows the audit checked, and DynamoDB Local reports the units it read.
+    expect(saved.run).toStrictEqual({rcu: 100, parallel: 4});
+    const [read] = saved.throughput;
+    expect(read).toMatchObject({
+      model: 'resume',
+      billing: 'PAY_PER_REQUEST',
+      budget: 100,
+      rows,
+      throttles: 0
+    });
+    expect(read.pages).toBeGreaterThan(0);
+    expect(read.units).toBeGreaterThan(0);
+    expect(output).toMatch(/resume: read [\d.]+ units in [\d.]+ s .*, 0 throttles\n/);
   });
 });
 
