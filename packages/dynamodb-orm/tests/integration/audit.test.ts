@@ -319,7 +319,7 @@ describe('equivalence/local/audit.ts', {timeout: 60_000}, () => {
     expect(output).toContain('records: about 10 items');
     expect(output).toContain('late rejections of async checks: 2');
     // Two writes at load, and two in each of the two parses of the printing transform's row.
-    expect(output).toContain('writes of the codebase, swallowed: 6');
+    expect(output).toContain('writes of the codebase, swallowed: 7');
     expectNoRowData(json, output);
   });
 
@@ -451,6 +451,23 @@ describe('equivalence/local/audit.ts', {timeout: 60_000}, () => {
       {model: 'resume', table, segments: {done: total, total}, ...RESUMED}
     ]);
     expectNoRowData(killedJson, stopped.output, resumedJson, resumed.output, fullJson, full.output);
+  });
+
+  // A capped production audit: a table past the cap must never read as fully audited.
+  it('scans only the first segments under a cap, marks the table sampled, and passes', async () => {
+    const env = {EQUIVALENCE_AUDIT_SEGMENT_BYTES: '64', EQUIVALENCE_AUDIT_MAX_SEGMENTS: '1'};
+    const {status, output} = await audit('audit-resume.ts', env);
+    expect(`${status} ${output}`).toBe(`0 ${output}`);
+    expect(output.match(/segment \d+ of \d+ done/g)).toHaveLength(1);
+    expect(output).toMatch(/resume: \d+ rows, \d+ failing, 1 of \d+ segments, sampled\n/);
+    const saved = JSON.parse(readFileSync(OUTPUT, 'utf8'));
+    expect(saved).toMatchObject({complete: true, maxSegments: 1, segmentBytes: 64});
+    const {segments, sampled, rows} = saved.models[0];
+    expect(segments.done).toBe(1);
+    expect(segments.total).toBeGreaterThan(1);
+    expect(sampled).toBe(true);
+    expect(rows).toBeGreaterThan(0);
+    expect(rows).toBeLessThan(RESUMED.rows);
   });
 });
 

@@ -8,6 +8,9 @@
 //   EQUIVALENCE_LIB_MODELS=<module exporting every ready model of this lib>
 //   [EQUIVALENCE_AUDIT_RCU=100]  read capacity units per second, the budget of each table's scan
 //   [EQUIVALENCE_AUDIT_SEGMENT_BYTES=1073741824]  table bytes per parallel scan segment
+//   [EQUIVALENCE_AUDIT_MAX_SEGMENTS]  scan only the first segments of each table: a sample of its key hash
+//     range, not of its newest or oldest rows. A table with more segments is marked `sampled`: a row shape
+//     outside the scanned segments is not seen.
 //   pnpm equivalence:audit
 //
 // Per table: a DescribeTable estimate, then a parallel Scan in segments, paced by the budget. Each finished segment's
@@ -64,6 +67,13 @@ const positive = (name: string, fallback: number): number => {
 };
 const RCU = positive('EQUIVALENCE_AUDIT_RCU', 100);
 const SEGMENT_BYTES = positive('EQUIVALENCE_AUDIT_SEGMENT_BYTES', 2 ** 30);
+const MAX_SEGMENTS = process.env.EQUIVALENCE_AUDIT_MAX_SEGMENTS
+  ? positive('EQUIVALENCE_AUDIT_MAX_SEGMENTS', 1)
+  : Infinity;
+if (MAX_SEGMENTS !== Infinity && !Number.isInteger(MAX_SEGMENTS))
+  fail('EQUIVALENCE_AUDIT_MAX_SEGMENTS must be a whole number');
+/** The segments of a table this audit scans: the first ones, up to the cap. */
+const scanned = (segments: readonly unknown[]) => segments.slice(0, MAX_SEGMENTS);
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../.equivalence-local');
 const FILE = join(OUT, `audit-${STAGE}.json`);
 // Segments scanned at once per table.
@@ -406,6 +416,7 @@ function save(entries: readonly Entry[], {complete}: {complete: boolean}): void 
     model,
     table,
     segments: {done: segments.filter(Boolean).length, total: segments.length},
+    ...(segments.length > MAX_SEGMENTS && {sampled: true}),
     ...segments.reduce<Tally>((t, s) => (s ? addTally(t, s) : t), emptyTally()),
     ...(error && {error})
   }));
@@ -415,7 +426,9 @@ function save(entries: readonly Entry[], {complete}: {complete: boolean}): void 
     .map(({model, table, segments}) => ({model, table, segments}));
   mkdirSync(OUT, {recursive: true});
   // A stop between the two calls leaves the last whole file.
-  writeFileSync(`${FILE}.tmp`, JSON.stringify({complete, models, progress}, null, 2));
+  const cap =
+    MAX_SEGMENTS === Infinity ? {} : {maxSegments: MAX_SEGMENTS, segmentBytes: SEGMENT_BYTES};
+  writeFileSync(`${FILE}.tmp`, JSON.stringify({complete, ...cap, models, progress}, null, 2));
   renameSync(`${FILE}.tmp`, FILE);
 }
 
@@ -442,8 +455,9 @@ function muteOutput(): void {
     swallowedWrites++;
     return true;
   };
+  // `Console` stays a class: a logger builds its own console from it, over the muted streams.
   for (const k of Object.keys(console) as Array<keyof Console>)
-    if (typeof console[k] === 'function') (console as any)[k] = swallow;
+    if (typeof console[k] === 'function' && k !== 'Console') (console as any)[k] = swallow;
   process.stdout.write = swallow as typeof process.stdout.write;
   process.stderr.write = swallow as typeof process.stderr.write;
 }
@@ -502,7 +516,7 @@ try {
   /** Scans the segments still to scan, a few at once; after a failed segment it starts no other. */
   const scanTable = async (M: any, entry: Entry & {segments: Array<Tally | null>}) => {
     const total = entry.segments.length;
-    const todo = entry.segments.flatMap((s, i) => (s ? [] : [i]));
+    const todo = scanned(entry.segments).flatMap((s, i) => (s ? [] : [i]));
     const pacer = pacerOf(RCU);
     let failure: {error: unknown} | undefined;
     const worker = async () => {
@@ -544,14 +558,14 @@ try {
     const rows = segments.reduce((n, s) => n + (s?.rows ?? 0), 0);
     const failing = segments.reduce((n, s) => n + (s?.failingRows ?? 0), 0);
     print(
-      `${entry.model}: ${rows} rows, ${failing} failing, ${segments.filter(Boolean).length} of ${segments.length} segments${entry.error ? `, not read (${entry.error})` : ''}`
+      `${entry.model}: ${rows} rows, ${failing} failing, ${segments.filter(Boolean).length} of ${segments.length} segments${segments.length > MAX_SEGMENTS ? ', sampled' : ''}${entry.error ? `, not read (${entry.error})` : ''}`
     );
   }
   client.destroy();
   // A late rejection settles after its row's turn.
   await sleep(10);
   const read = entries.filter(
-    (e) => !e.error && e.segments?.length && e.segments.every(Boolean)
+    (e) => !e.error && e.segments?.length && scanned(e.segments).every(Boolean)
   ).length;
   const isComplete = read > 0 && read === models.length;
   save(entries, {complete: isComplete});
