@@ -364,18 +364,12 @@ function transforms(s: $ZodType): boolean {
   });
 }
 
-// A codec is a pipe that holds its own decode and encode callbacks.
-const isCodec = (s: $ZodType): boolean => {
-  const d = def(s);
-  return d.type === 'pipe' && (d.transform !== undefined || d.reverseTransform !== undefined);
-};
-
-// A catch, an overwrite check or a codec on any layer of `s`, both ends of each pipe included.
+// A catch, an overwrite check or a pipe (a codec too) on any layer of `s`. A pipe's input can rebuild the value at
+// any depth, and the restore walks its output only.
 function breaksRestore(s: $ZodType): boolean {
   const d = def(s);
-  if (d.type === 'catch' || hasCallbackCheck(s, ['overwrite']) || isCodec(s)) return true;
-  if (WRAPPERS.has(d.type)) return breaksRestore(d.innerType);
-  return d.type === 'pipe' && (breaksRestore(d.in) || breaksRestore(d.out));
+  if (d.type === 'catch' || d.type === 'pipe' || hasCallbackCheck(s, ['overwrite'])) return true;
+  return WRAPPERS.has(d.type) && breaksRestore(d.innerType);
 }
 
 function hasCallbackCheck(s: $ZodType, kinds: readonly string[]): boolean {

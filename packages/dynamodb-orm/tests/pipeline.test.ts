@@ -601,6 +601,27 @@ describe('toStoredItem', () => {
     });
   });
 
+  it('restores nothing in a value whose pipe input reorders a nested list', () => {
+    const list = z.array(z.object({v: z.string()}));
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        refs: z.record(
+          z.string(),
+          z.object({items: list.overwrite((a) => [...a].reverse())}).pipe(z.object({items: list}))
+        )
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', refs: {h1: {items: [{v: 'A', extra: 'e'}, {v: 'B'}]}}}, create)
+    ).toStrictEqual({
+      id: {S: 'x'},
+      refs: {M: {h1: {M: {items: {L: [{M: {v: {S: 'B'}}}, {M: {v: {S: 'A'}}}]}}}}}
+    });
+  });
+
   it('restores nothing in a value whose codec reorders it', () => {
     const list = z.array(z.object({v: z.string()}));
     const plan = planOf(
