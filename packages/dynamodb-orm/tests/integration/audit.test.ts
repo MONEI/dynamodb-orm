@@ -452,6 +452,23 @@ describe('equivalence/local/audit.ts', {timeout: 60_000}, () => {
     ]);
     expectNoRowData(killedJson, stopped.output, resumedJson, resumed.output, fullJson, full.output);
   });
+
+  // A capped production audit: a table past the cap must never read as fully audited.
+  it('scans only the first segments under a cap, marks the table sampled, and passes', async () => {
+    const env = {EQUIVALENCE_AUDIT_SEGMENT_BYTES: '64', EQUIVALENCE_AUDIT_MAX_SEGMENTS: '1'};
+    const {status, output} = await audit('audit-resume.ts', env);
+    expect(`${status} ${output}`).toBe(`0 ${output}`);
+    expect(output.match(/segment \d+ of \d+ done/g)).toHaveLength(1);
+    expect(output).toMatch(/resume: \d+ rows, \d+ failing, 1 of \d+ segments, sampled\n/);
+    const saved = JSON.parse(readFileSync(OUTPUT, 'utf8'));
+    expect(saved).toMatchObject({complete: true, maxSegments: 1, segmentBytes: 64});
+    const {segments, sampled, rows} = saved.models[0];
+    expect(segments.done).toBe(1);
+    expect(segments.total).toBeGreaterThan(1);
+    expect(sampled).toBe(true);
+    expect(rows).toBeGreaterThan(0);
+    expect(rows).toBeLessThan(RESUMED.rows);
+  });
 });
 
 describe('the account check of the scripts that read real tables', {timeout: 60_000}, () => {
