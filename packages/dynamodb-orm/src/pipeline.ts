@@ -470,13 +470,19 @@ function compileUndefault(
   };
 }
 
-// A `value` holds anything below it, so the walk stops there and every deeper path is accepted.
-function nodeAt(root: Node, path: readonly PathSegment[], input = false): Node | undefined {
+// A `value` holds anything below it, so the walk stops there and every deeper path is accepted. `open`: the walk
+// goes on through an open record's shape, which only the restore reads.
+function nodeAt(
+  root: Node,
+  path: readonly PathSegment[],
+  {input = false, open = false}: {input?: boolean; open?: boolean} = {}
+): Node | undefined {
   let node = root;
   for (const seg of path) {
     // The stored value below a transformed container has the shape of its output.
     while (isTransformed(node) && (!input || declares(node))) node = node.output;
     let next: Node | undefined;
+    if (node.type === 'value' && open && node.open) node = node.open;
     if (node.type === 'value') return node;
     if (node.type === 'object')
       next = typeof seg === 'string' ? (node.fields.get(seg) ?? node.rest) : undefined;
@@ -523,11 +529,13 @@ export function buildConverters(meta: ModelMetadata): Converters {
   const toStored = compileToStored(root);
   const fromStored = compileFromStored(root);
   const at = (path: readonly PathSegment[], input = false) => {
-    const node = nodeAt(root, path, input);
+    const node = nodeAt(root, path, {input});
     if (node === undefined) return undefined;
     const cut = drop && compileDrop(node);
     const walk = compileToStored(node, input);
-    const back = restore && compileRestore(node);
+    // An entry of an open record is restored by the record's value shape, not by the whole record's.
+    const restoreNode = restore && nodeAt(root, path, {input, open: true});
+    const back = restoreNode && compileRestore(restoreNode);
     const {adapter} = meta;
     const undefault = adapter && compileUndefault(node, path, (p) => adapter.defaults(p, true));
     return {

@@ -71,6 +71,30 @@ describe('update requests', () => {
     });
   });
 
+  it("does not put back by path a key that a transform of a record's value takes out", async () => {
+    const Refs = model(
+      'R',
+      z.object({
+        id: z.string(),
+        references: z
+          .record(
+            z.string(),
+            z
+              .object({token: z.string(), secret: z.string()})
+              .transform(({secret: _secret, ...kept}) => kept)
+          )
+          .optional()
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+    const byPath = await Refs.update(
+      {id: 'a'},
+      {$SET: {'references.h1': {token: 't', secret: 's'}}},
+      {return: 'request'}
+    );
+    expect(byPath.ExpressionAttributeValues).toStrictEqual({':v0': {M: {token: {S: 't'}}}});
+  });
+
   it('appends to a list with $ADD', async () => {
     expect(await Plain.update({id: 'a'}, {$ADD: {list: ['z']}}, {return: 'request'})).toStrictEqual(
       {
