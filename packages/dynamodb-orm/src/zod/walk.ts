@@ -370,12 +370,12 @@ function transforms(s: $ZodType): boolean {
   });
 }
 
-function rewritesKeys(s: $ZodType): boolean {
+// A plain string, enum, literal or template literal key with no overwrite check returns each key as given.
+function keepsKeys(s: $ZodType): boolean {
+  const d = def(s);
   return (
-    transforms(s) ||
-    [...layers(s, true)].some((l) =>
-      (def(l).checks ?? []).some((c: $ZodType) => def(c).check === 'overwrite')
-    )
+    ['string', 'enum', 'literal', 'template_literal'].includes(d.type) &&
+    !(d.checks ?? []).some((c: $ZodType) => def(c).check === 'overwrite')
   );
 }
 
@@ -447,8 +447,8 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
           ...(d.rest && {rest: shapeOf(d.rest)})
         };
       case 'record':
-        // A key transform or overwrite check can swap keys, which no check on the output finds: nothing restores.
-        if (dynamoose && rewritesKeys(d.keyType)) return VALUE;
+        // Any other key schema can rename or swap keys, which no check on the output finds: nothing restores.
+        if (dynamoose && !keepsKeys(d.keyType)) return VALUE;
         return dynamoose
           ? {
               type: 'value',
