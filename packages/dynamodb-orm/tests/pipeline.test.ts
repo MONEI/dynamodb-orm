@@ -495,6 +495,27 @@ describe('toStoredItem', () => {
     ).toStrictEqual({id: {S: 'x'}, labels: {M: {h1: {M: {v: {S: 'second'}}}}}});
   });
 
+  it('restores nothing in a record whose key transform swaps two keys', () => {
+    const swap: Record<string, string> = {a: 'b', b: 'a'};
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        labels: z.record(
+          z.string().transform((k) => swap[k] ?? k),
+          z.object({v: z.string()})
+        )
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', labels: {a: {v: '1', extra: 'e'}, b: {v: '2'}}}, create)
+    ).toStrictEqual({
+      id: {S: 'x'},
+      labels: {M: {b: {M: {v: {S: '1'}}}, a: {M: {v: {S: '2'}}}}}
+    });
+  });
+
   describe('with a non-Zod schema', () => {
     const plan = planOf(fixtureSchema, {hashKey: 'id', dates: {at: 'seconds'}, timestamps: true});
 

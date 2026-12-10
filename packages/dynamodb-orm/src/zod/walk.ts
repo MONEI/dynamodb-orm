@@ -435,6 +435,8 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
           ...(d.rest && {rest: shapeOf(d.rest)})
         };
       case 'record':
+        // A key transform can swap keys, which no check on the output finds: nothing restores.
+        if (dynamoose && transforms(d.keyType)) return VALUE;
         return dynamoose
           ? {
               type: 'value',
