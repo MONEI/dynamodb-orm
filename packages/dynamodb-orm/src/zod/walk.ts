@@ -18,8 +18,11 @@ import type {StandardResult, StandardSchema} from '../types.js';
  * and its output is what it declares: an update path and an appended element resolve by it, as dynamoose's by its schema.
  */
 export type Shape =
-  /** `open`: a record under `unknownKeys: 'dynamoose'`, whose values keep every key (dynamoose's `key.**`). */
-  | {readonly type: 'value'; readonly open?: true}
+  /**
+   * `open`: a record under `unknownKeys: 'dynamoose'`, stored as given, whose values keep their undeclared keys
+   * (dynamoose's `key.**`). It is the record's shape, opened, for the restore only.
+   */
+  | {readonly type: 'value'; readonly open?: Shape}
   | {readonly type: 'date'; readonly storage?: DateStorage}
   | {readonly type: 'set'}
   | {
@@ -116,7 +119,6 @@ export function getDynamoMeta(schema: {
 }
 
 const VALUE: Shape = {type: 'value'};
-const OPEN_VALUE: Shape = {type: 'value', open: true};
 const DATE: Shape = {type: 'date'};
 const SET: Shape = {type: 'set'};
 
@@ -225,7 +227,8 @@ function openDeep(s: Shape): Shape {
       return {
         type: 'object',
         fields: new Map([...s.fields].map(([k, f]) => [k, openDeep(f)])),
-        rest: VALUE,
+        // A record's value shape stays the rest, opened in turn.
+        rest: s.rest ? openDeep(s.rest) : VALUE,
         ...(s.transformed && {transformed: true}),
         ...(s.output && {output: openDeep(s.output)}),
         ...(s.anyInput && {anyInput: true})
@@ -395,7 +398,10 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
         };
       case 'record':
         return dynamoose
-          ? OPEN_VALUE
+          ? {
+              type: 'value',
+              open: openDeep({type: 'object', fields: new Map(), rest: shapeOf(d.valueType)})
+            }
           : {type: 'object', fields: new Map(), rest: shapeOf(d.valueType)};
       case 'object': {
         const entries = Object.entries<$ZodType>(d.shape);

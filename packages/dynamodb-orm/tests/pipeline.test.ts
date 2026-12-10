@@ -386,6 +386,20 @@ describe('toStoredItem', () => {
     });
   });
 
+  it("does not put back a key that a transform of a record's value takes out", () => {
+    const reference = z
+      .object({token: z.string(), secret: z.string().optional()})
+      .transform(({secret: _, ...kept}) => kept);
+    const plan = planOf(z.object({id: z.string(), references: z.record(z.string(), reference)}), {
+      hashKey: 'id',
+      unknownKeys: 'dynamoose'
+    });
+
+    expect(
+      toStoredItem(plan, {id: 'x', references: {h1: {token: 't', secret: 's', extra: 'k'}}}, create)
+    ).toStrictEqual({id: {S: 'x'}, references: {M: {h1: {M: {token: {S: 't'}}}}}});
+  });
+
   describe('with a non-Zod schema', () => {
     const plan = planOf(fixtureSchema, {hashKey: 'id', dates: {at: 'seconds'}, timestamps: true});
 

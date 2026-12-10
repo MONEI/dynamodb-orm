@@ -20,8 +20,8 @@ type Restore = (out: unknown, source: unknown) => unknown;
 // `output` drives the stored form, the read and the paths, and restore and undefault stop at it. `anyInput`: a
 // preprocess, whose output is also what an update path and an appended element resolve by.
 type Node =
-  /** `open`: every key below is kept, as in dynamoose's `key.**`. */
-  | {type: 'value'; open?: true}
+  /** `open`: the shape the restore walks below a record stored as given (dynamoose's `key.**`). */
+  | {type: 'value'; open?: Node}
   /** A Set holds no path below it. */
   | {type: 'set'}
   | {type: 'date'; storage: DateStorage}
@@ -77,7 +77,6 @@ export interface Converters {
 }
 
 const VALUE: Node = {type: 'value'};
-const OPEN_VALUE: Node = {type: 'value', open: true};
 const SET: Node = {type: 'set'};
 const isObject = (v: unknown): v is Item => typeof v === 'object' && v !== null && isPlainObject(v);
 
@@ -113,7 +112,7 @@ function toNode(s: Shape, storage: DateStorage): Node {
         ...(s.anyInput && {anyInput: true})
       };
     case 'value':
-      return s.open ? OPEN_VALUE : VALUE;
+      return s.open ? {type: 'value', open: toNode(s.open, storage)} : VALUE;
     default:
       return VALUE;
   }
@@ -255,6 +254,8 @@ function compileRestore(node: Node): Restore | undefined {
         (e): e is [string, Restore] => e[1] !== undefined
       );
       const open = node.rest !== undefined;
+      // A record's values: an undeclared key the schema kept is walked by the record's value shape.
+      const rest = node.rest && compileRestore(node.rest);
       if (!open && fields.length === 0) return undefined;
       const declared = node.fields;
       return (out, source) => {
@@ -270,41 +271,22 @@ function compileRestore(node: Node): Restore | undefined {
           if (v !== out[k]) put(k, v);
         }
         if (open)
-          for (const k of Object.keys(source))
-            if (!declared.has(k) && !Object.hasOwn(out, k)) put(k, source[k]);
+          for (const k of Object.keys(source)) {
+            if (declared.has(k)) continue;
+            if (!Object.hasOwn(out, k)) put(k, source[k]);
+            else if (rest) {
+              const v = rest(out[k], source[k]);
+              if (v !== out[k]) put(k, v);
+            }
+          }
         return res;
       };
     }
     case 'value':
-      return node.open ? restoreAll : undefined;
+      return node.open && compileRestore(node.open);
     default:
       return undefined;
   }
-}
-
-// Below dynamoose's `key.**` every key is kept: puts back each key of `source` that `out` lacks, at any depth.
-function restoreAll(out: unknown, source: unknown): unknown {
-  if (Array.isArray(out) && Array.isArray(source)) {
-    if (out.length !== source.length) return out;
-    let res = out;
-    for (let i = 0; i < out.length; i++) {
-      const v = restoreAll(out[i], source[i]);
-      if (v === out[i]) continue;
-      if (res === out) res = [...out];
-      res[i] = v;
-    }
-    return res;
-  }
-  if (!isObject(out) || !isObject(source)) return out;
-  let res = out;
-  for (const k of Object.keys(source)) {
-    const v = Object.hasOwn(out, k) ? restoreAll(out[k], source[k]) : source[k];
-    if (Object.hasOwn(out, k) && v === out[k]) continue;
-    guardKey(k);
-    if (res === out) res = {...out};
-    res[k] = v;
-  }
-  return res;
 }
 
 function compileToStored(node: Node, input = false): Walk | undefined {
