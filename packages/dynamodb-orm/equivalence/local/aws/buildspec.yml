@@ -12,10 +12,13 @@ phases:
       - echo "//npm.pkg.github.com/:_authToken=$REGISTRY_TOKEN" >> ~/.npmrc
       - echo "@monei:registry=https://npm.pkg.github.com" >> ~/.npmrc
       - pnpm install --frozen-lockfile
-      - cd packages/dynamodb-orm/.equivalence-local/new && pnpm install --frozen-lockfile --ignore-workspace
+      # The bundle pins packages published minutes ago (a preview): only our own scopes skip the release-age policy.
+      - cd "$CODEBUILD_SRC_DIR/packages/dynamodb-orm/.equivalence-local/new"
+      - printf 'minimumReleaseAgeExclude:\n  - "@monei/common"\n  - "@monei-js/*"\n' > pnpm-workspace.yaml
+      - pnpm install --frozen-lockfile
   build:
     commands:
-      - cd packages/dynamodb-orm
+      - cd "$CODEBUILD_SRC_DIR/packages/dynamodb-orm"
       - EQUIVALENCE_LIB_MODELS=$PWD/.equivalence-local/new/models.mjs pnpm equivalence:audit
 artifacts:
   base-directory: packages/dynamodb-orm/.equivalence-local
