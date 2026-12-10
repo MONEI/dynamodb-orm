@@ -304,6 +304,8 @@ function compileParsedRestore(node: Node): Restore | undefined {
       if (!entry) return undefined;
       return (out, source) => {
         if (!isObject(out) || !isObject(source)) return out;
+        // A source key the output lacks was renamed, or two keys merged: an output key may not name its source entry.
+        if (Object.keys(source).some((k) => !Object.hasOwn(out, k))) return out;
         let res = out;
         for (const k of Object.keys(out)) {
           if (!Object.hasOwn(source, k)) continue;

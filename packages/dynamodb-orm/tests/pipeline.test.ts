@@ -463,26 +463,6 @@ describe('toStoredItem', () => {
     ).toStrictEqual({id: {S: 'x'}, counts: {M: {}}, meta: {M: {tags: {M: {}}}}});
   });
 
-  it('restores the undeclared keys of a kept record entry, and no key that a union key schema renames', () => {
-    const plan = planOf(
-      z.object({
-        id: z.string(),
-        labels: z.record(
-          z.union([z.literal('A'), z.string().toLowerCase()]),
-          z.object({v: z.string()})
-        )
-      }),
-      {hashKey: 'id', unknownKeys: 'dynamoose'}
-    );
-
-    expect(
-      toStoredItem(plan, {id: 'x', labels: {A: {v: 'a', extra: 'e'}, B: {v: 'b'}}}, create)
-    ).toStrictEqual({
-      id: {S: 'x'},
-      labels: {M: {A: {M: {v: {S: 'a'}, extra: {S: 'e'}}}, b: {M: {v: {S: 'b'}}}}}
-    });
-  });
-
   it('keeps the undeclared keys below a catch when the value parses without the fallback', () => {
     const plan = planOf(
       z.object({
@@ -495,6 +475,24 @@ describe('toStoredItem', () => {
     expect(
       toStoredItem(plan, {id: 'x', meta: {tags: {a: 'v'}, extra: 'keep'}}, create)
     ).toStrictEqual({id: {S: 'x'}, meta: {M: {tags: {M: {a: {S: 'v'}}}, extra: {S: 'keep'}}}});
+  });
+
+  it('restores nothing in a record whose key schema merges two source keys', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        labels: z.record(z.string().toLowerCase(), z.object({v: z.string()}))
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(
+        plan,
+        {id: 'x', labels: {h1: {v: 'first', extra: 'old'}, H1: {v: 'second'}}},
+        create
+      )
+    ).toStrictEqual({id: {S: 'x'}, labels: {M: {h1: {M: {v: {S: 'second'}}}}}});
   });
 
   describe('with a non-Zod schema', () => {
