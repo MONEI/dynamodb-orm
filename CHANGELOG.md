@@ -2,6 +2,13 @@
 
 All notable changes to `@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm-codemod` are recorded here.
 
+## dynamodb-orm 0.2.2
+
+- Under `unknownKeys: 'dynamoose'`, the values of a `z.record` keep their undeclared keys at any depth, on a whole-item
+  write and on an update, whole or by path, as dynamoose's `key.**` does. Before, Zod stripped them. Only a record
+  whose key schema is a plain string, enum, literal or template literal with no overwrite check is restored, and
+  only when Zod returns every key it was given; a union of records is not. Nothing is put back below a transform, an overwrite check, a pipe (a codec too) or a `.catch()`.
+
 ## dynamodb-orm 0.2.1
 
 - A mark (`hashKey`, `rangeKey`, `index`, `combine`, `storage`) after `.default(fn)` keeps `fn`: each item calls it.
