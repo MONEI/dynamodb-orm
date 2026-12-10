@@ -2,6 +2,11 @@
 
 All notable changes to `@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm-codemod` are recorded here.
 
+## dynamodb-orm 0.2.1
+
+- A mark (`hashKey`, `rangeKey`, `index`, `combine`, `storage`) after `.default(fn)` keeps `fn`: each item calls it.
+  Before, the mark called `fn` once, and every item got that one value.
+
 ## dynamodb-orm 0.2.0
 
 - A model exposes `schema` and `options`, read-only: what `model()` resolved (keys, indexes, combine, the storage
