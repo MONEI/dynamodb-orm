@@ -2,6 +2,15 @@
 
 All notable changes to `@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm-codemod` are recorded here.
 
+## dynamodb-orm 0.2.3
+
+- An update can remove one key of a `z.record` whose keys are optional (any key type but an enum or a literal),
+  also when its values are required lists or objects. A record keyed by an enum or a literal keeps each key required.
+- An update refuses to remove the `createdAt` timestamp (D18): its default would stamp the update's time as the
+  creation time. dynamoose removes the attribute.
+- Equivalence audit: `console.Console` stays a class while output is muted, and `EQUIVALENCE_AUDIT_MAX_SEGMENTS`
+  caps the segments scanned per table (a capped table is marked `sampled`).
+
 ## dynamodb-orm 0.2.2
 
 - Under `unknownKeys: 'dynamoose'`, the values of a `z.record` keep their undeclared keys at any depth, on a whole-item
