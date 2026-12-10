@@ -343,6 +343,15 @@ function transforms(s: $ZodType): boolean {
   });
 }
 
+function rewrites(s: $ZodType): boolean {
+  return (
+    transforms(s) ||
+    [...layers(s, true)].some((l) =>
+      (def(l).checks ?? []).some((c: $ZodType) => def(c).check === 'overwrite')
+    )
+  );
+}
+
 const inputEnd = (s: $ZodType, declared = false): $ZodType => {
   let last = s;
   for (last of layers(s, true, declared));
@@ -377,6 +386,8 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
       };
     if (shape.type === 'date' && shape.storage !== undefined && (output ?? shape).type === 'date')
       return shape;
+    // A record is a value, not a container, so it keeps no transform mark: nothing restores below a transform.
+    if (output?.type === 'value') return VALUE;
     return output ?? VALUE;
   };
   const shapeOfInput = (s: $ZodType, root: boolean): Shape => {
@@ -397,8 +408,9 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
           ...(d.rest && {rest: shapeOf(d.rest)})
         };
       case 'record':
-        // A key transform renames keys, so a source key missing from the output is no undeclared key: nothing restores.
-        if (dynamoose && transforms(d.keyType)) return VALUE;
+        // A key transform or overwrite check (`.toLowerCase()`, `.trim()`) renames keys, so a source key missing from
+        // the output is no undeclared key: nothing restores.
+        if (dynamoose && rewrites(d.keyType)) return VALUE;
         return dynamoose
           ? {
               type: 'value',
