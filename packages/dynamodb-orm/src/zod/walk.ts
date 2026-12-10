@@ -17,6 +17,7 @@ import type {StandardResult, StandardSchema} from '../types.js';
  * A transform that takes any value (`z.preprocess`) has no input shape: `anyInput` marks it. Its input is kept whole,
  * and its output is what it declares: an update path and an appended element resolve by it, as dynamoose's by its schema.
  */
+/** `caught`: a container under `.catch()`, whose fallback need not line up with the input: nothing restores below it. */
 export type Shape =
   /**
    * `open`: a record under `unknownKeys: 'dynamoose'`, stored as given, whose values keep their undeclared keys
@@ -30,6 +31,7 @@ export type Shape =
       readonly element: Shape;
       readonly transformed?: true;
       readonly output?: Shape;
+      readonly caught?: true;
     }
   | {
       readonly type: 'tuple';
@@ -37,6 +39,7 @@ export type Shape =
       readonly rest?: Shape;
       readonly transformed?: true;
       readonly output?: Shape;
+      readonly caught?: true;
     }
   /** `strict`: undeclared keys are kept for the schema to reject (`z.strictObject`). */
   | {
@@ -47,6 +50,7 @@ export type Shape =
       readonly transformed?: true;
       readonly output?: Shape;
       readonly anyInput?: true;
+      readonly caught?: true;
     };
 
 export interface SchemaAdapter {
@@ -211,9 +215,17 @@ function merge(a: Shape, b: Shape): Shape {
     const rest = a.rest && b.rest ? merge(a.rest, b.rest) : (a.rest ?? b.rest);
     // Either option strict: the union gets the undeclared keys, so Zod rejects or strips them as it would the caller's value.
     const strict = a.strict || b.strict;
-    input = {type: 'object', fields, ...(rest && {rest}), ...(strict && {strict})};
+    const caught = a.caught || b.caught;
+    input = {
+      type: 'object',
+      fields,
+      ...(rest && {rest}),
+      ...(strict && {strict}),
+      ...(caught && {caught})
+    };
   } else if (a.type === 'list' && b.type === 'list') {
-    input = {type: 'list', element: merge(a.element, b.element)};
+    const caught = a.caught || b.caught;
+    input = {type: 'list', element: merge(a.element, b.element), ...(caught && {caught})};
   } else return a.type === b.type && a.type !== 'tuple' ? a : VALUE;
   return a.transformed || b.transformed
     ? transformed(input, merge(a.output ?? a, b.output ?? b))
@@ -231,14 +243,16 @@ function openDeep(s: Shape): Shape {
         rest: s.rest ? openDeep(s.rest) : VALUE,
         ...(s.transformed && {transformed: true}),
         ...(s.output && {output: openDeep(s.output)}),
-        ...(s.anyInput && {anyInput: true})
+        ...(s.anyInput && {anyInput: true}),
+        ...(s.caught && {caught: true})
       };
     case 'list':
       return {
         type: 'list',
         element: openDeep(s.element),
         ...(s.transformed && {transformed: true}),
-        ...(s.output && {output: openDeep(s.output)})
+        ...(s.output && {output: openDeep(s.output)}),
+        ...(s.caught && {caught: true})
       };
     case 'tuple':
       return {
@@ -246,7 +260,8 @@ function openDeep(s: Shape): Shape {
         items: s.items.map(openDeep),
         ...(s.rest && {rest: openDeep(s.rest)}),
         ...(s.transformed && {transformed: true}),
-        ...(s.output && {output: openDeep(s.output)})
+        ...(s.output && {output: openDeep(s.output)}),
+        ...(s.caught && {caught: true})
       };
     default:
       return s;
@@ -365,6 +380,14 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
   // `Shape`; any other value without an output pipe is kept as the transform returns it: a Date that becomes a
   // string is not read back as a Date. A Date marked with a storage stays one.
   const shapeOf = (s: $ZodType, root = false): Shape => {
+    const shape = parsedShapeOf(s, root);
+    if (![...layers(s, true)].some((l) => def(l).type === 'catch')) return shape;
+    if (shape.type === 'value') return VALUE;
+    return shape.type === 'list' || shape.type === 'tuple' || shape.type === 'object'
+      ? {...shape, caught: true}
+      : shape;
+  };
+  const parsedShapeOf = (s: $ZodType, root: boolean): Shape => {
     const shape = shapeOfInput(s, root);
     if (!transforms(s)) return shape;
     const piped = unwrap(s);

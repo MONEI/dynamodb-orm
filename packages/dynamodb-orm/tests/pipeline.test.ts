@@ -448,6 +448,21 @@ describe('toStoredItem', () => {
     });
   });
 
+  it('stores the catch fallback of a record, and of an object that holds a record, without the rejected entries', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        counts: z.record(z.string(), z.number()).catch({}),
+        meta: z.object({tags: z.record(z.string(), z.number())}).catch({tags: {}})
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', counts: {a: 'bad'}, meta: {tags: {b: 'bad'}}}, create)
+    ).toStrictEqual({id: {S: 'x'}, counts: {M: {}}, meta: {M: {tags: {M: {}}}}});
+  });
+
   describe('with a non-Zod schema', () => {
     const plan = planOf(fixtureSchema, {hashKey: 'id', dates: {at: 'seconds'}, timestamps: true});
 

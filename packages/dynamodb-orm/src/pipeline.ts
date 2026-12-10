@@ -25,8 +25,8 @@ type Node =
   /** A Set holds no path below it. */
   | {type: 'set'}
   | {type: 'date'; storage: DateStorage}
-  | {type: 'list'; element: Node; transformed?: true; output?: Node}
-  | {type: 'tuple'; items: Node[]; rest?: Node; transformed?: true; output?: Node}
+  | {type: 'list'; element: Node; transformed?: true; output?: Node; caught?: true}
+  | {type: 'tuple'; items: Node[]; rest?: Node; transformed?: true; output?: Node; caught?: true}
   | {
       type: 'object';
       fields: Map<string, Node>;
@@ -35,6 +35,7 @@ type Node =
       transformed?: true;
       output?: Node;
       anyInput?: true;
+      caught?: true;
     };
 
 export interface Converters {
@@ -91,7 +92,8 @@ function toNode(s: Shape, storage: DateStorage): Node {
         type: 'list',
         element: toNode(s.element, storage),
         ...(s.transformed && {transformed: true}),
-        ...(s.output && {output: toNode(s.output, storage)})
+        ...(s.output && {output: toNode(s.output, storage)}),
+        ...(s.caught && {caught: true})
       };
     case 'tuple':
       return {
@@ -99,7 +101,8 @@ function toNode(s: Shape, storage: DateStorage): Node {
         items: s.items.map((i) => toNode(i, storage)),
         ...(s.rest && {rest: toNode(s.rest, storage)}),
         ...(s.transformed && {transformed: true}),
-        ...(s.output && {output: toNode(s.output, storage)})
+        ...(s.output && {output: toNode(s.output, storage)}),
+        ...(s.caught && {caught: true})
       };
     case 'object':
       return {
@@ -109,7 +112,8 @@ function toNode(s: Shape, storage: DateStorage): Node {
         ...(s.strict && {strict: true}),
         ...(s.transformed && {transformed: true}),
         ...(s.output && {output: toNode(s.output, storage)}),
-        ...(s.anyInput && {anyInput: true})
+        ...(s.anyInput && {anyInput: true}),
+        ...(s.caught && {caught: true})
       };
     case 'value':
       return s.open ? {type: 'value', open: toNode(s.open, storage)} : VALUE;
@@ -223,8 +227,8 @@ function compileDrop(node: Node): Walk | undefined {
 
 // Returns `out`, or a copy of it at each level that gains a key: Zod freezes a `.readonly()` output.
 function compileRestore(node: Node): Restore | undefined {
-  // The transform's output need not line up with its input.
-  if (isTransformed(node)) return undefined;
+  // A transform's output, or a catch fallback, need not line up with the input.
+  if (isTransformed(node) || ('caught' in node && node.caught)) return undefined;
   switch (node.type) {
     case 'list':
     case 'tuple': {
