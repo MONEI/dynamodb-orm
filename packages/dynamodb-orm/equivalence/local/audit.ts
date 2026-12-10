@@ -6,7 +6,9 @@
 //   EQUIVALENCE_ACCOUNT=<the AWS account id the credentials must belong to>
 //   EQUIVALENCE_PROJECT=<the PROJECT the codebase's table prefix reads>  EQUIVALENCE_STAGE=<its STAGE>
 //   EQUIVALENCE_LIB_MODELS=<module exporting every ready model of this lib>
-//   [EQUIVALENCE_AUDIT_RCU=100]  read capacity units per second, the budget of each table's scan
+//   [EQUIVALENCE_AUDIT_RCU=100]  read capacity units per second, the budget of each table's scan. On a
+//     provisioned table the budget is at most half its read capacity, so live traffic keeps the rest.
+//   [EQUIVALENCE_AUDIT_PARALLEL=4]  segments of one table scanned at once
 //   [EQUIVALENCE_AUDIT_SEGMENT_BYTES=1073741824]  table bytes per parallel scan segment
 //   [EQUIVALENCE_AUDIT_MAX_SEGMENTS]  scan only the first segments of each table: a sample of its key hash
 //     range, not of its newest or oldest rows. A table with more segments is marked `sampled`: a row shape
@@ -19,7 +21,11 @@
 //
 // Per row: the model's `fromStored`, then each top-level attribute's schema on its own, then the whole schema. A check
 // that answers asynchronously counts as `checkThrew` with the class of the error Zod throws; a rejection it leaves is
-// counted on the console, never printed. While the codebase runs, the console and both output streams only count
+// counted on the console, never printed.
+//
+// Throughput per table goes to `throughput` in the output file and to the console: read units, rows, pages, the
+// average and the peak 10-second rate of read units, page latency, and throttles. The SDK does not retry: the script
+// counts each throttle, then backs off and reads the page again, so no retry hides one. While the codebase runs, the console and both output streams only count
 // writes. It exits 1 when it read no model, or fewer models than the module has to the end of their tables.
 import {
   type AttributeValue,
@@ -76,9 +82,15 @@ if (MAX_SEGMENTS !== Infinity && !Number.isInteger(MAX_SEGMENTS))
 const scanned = (segments: readonly unknown[]) => segments.slice(0, MAX_SEGMENTS);
 const OUT = resolve(dirname(fileURLToPath(import.meta.url)), '../../.equivalence-local');
 const FILE = join(OUT, `audit-${STAGE}.json`);
-// Segments scanned at once per table.
-const PARALLEL = 4;
-const PAGE_ITEMS = 100;
+const PARALLEL = positive('EQUIVALENCE_AUDIT_PARALLEL', 4);
+if (!Number.isInteger(PARALLEL)) fail('EQUIVALENCE_AUDIT_PARALLEL must be a whole number');
+const THROTTLES = new Set([
+  'ThrottlingException',
+  'ProvisionedThroughputExceededException',
+  'RequestLimitExceeded'
+]);
+const MAX_THROTTLE_RETRIES = 10;
+const BUCKET_MS = 10_000;
 // A 1 MB page, the most one Scan reads, eventually consistent: 0.5 units per 4 KB.
 const FULL_PAGE_UNITS = 128;
 
@@ -117,6 +129,22 @@ interface Tally {
   errors: ErrorCount[];
 }
 /** One model's progress: a tally per finished segment, `null` per segment still to scan. */
+/** How one table's scan read, in this run only: a resumed table counts only the segments this run scanned. */
+interface Throughput {
+  model: string;
+  billing: string;
+  /** The read units per second this table's scan was paced to. */
+  budget: number;
+  ms: number;
+  units: number;
+  rows: number;
+  pages: number;
+  throttles: number;
+  unitsPerSecond: number;
+  peakUnitsPerSecond: number;
+  pageMsP50: number;
+  pageMsP99: number;
+}
 interface Entry {
   model: string;
   table: string;
@@ -411,6 +439,52 @@ function pacerOf(unitsPerSecond: number) {
   };
 }
 
+const throughput: Throughput[] = [];
+const percentile = (sorted: readonly number[], p: number) =>
+  sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))]! : 0;
+
+/** Counts one table's reads: units, pages, throttles, page latency and units per 10-second bucket. */
+function meterOf() {
+  const started = Date.now();
+  const buckets = new Map<number, number>();
+  const pageMs: number[] = [];
+  let units = 0;
+  let rows = 0;
+  let throttles = 0;
+  return {
+    page(ms: number, pageUnits: number, pageRows: number) {
+      pageMs.push(ms);
+      units += pageUnits;
+      rows += pageRows;
+      const bucket = Math.floor(Date.now() / BUCKET_MS);
+      buckets.set(bucket, (buckets.get(bucket) ?? 0) + pageUnits);
+    },
+    throttle() {
+      throttles++;
+    },
+    finish(model: string, billing: string, budget: number): Throughput {
+      const ms = Date.now() - started;
+      const sorted = [...pageMs].sort((a, b) => a - b);
+      const round = (n: number) => Math.round(n * 10) / 10;
+      return {
+        model,
+        billing,
+        budget,
+        ms,
+        units: round(units),
+        rows,
+        pages: pageMs.length,
+        throttles,
+        unitsPerSecond: round(units / Math.max(ms / 1000, 0.001)),
+        peakUnitsPerSecond: round(Math.max(0, ...buckets.values()) / (BUCKET_MS / 1000)),
+        pageMsP50: percentile(sorted, 0.5),
+        pageMsP99: percentile(sorted, 0.99)
+      };
+    }
+  };
+}
+type Meter = ReturnType<typeof meterOf>;
+
 function save(entries: readonly Entry[], {complete}: {complete: boolean}): void {
   const models = entries.map(({model, table, segments = [], error}) => ({
     model,
@@ -428,7 +502,11 @@ function save(entries: readonly Entry[], {complete}: {complete: boolean}): void 
   // A stop between the two calls leaves the last whole file.
   const cap =
     MAX_SEGMENTS === Infinity ? {} : {maxSegments: MAX_SEGMENTS, segmentBytes: SEGMENT_BYTES};
-  writeFileSync(`${FILE}.tmp`, JSON.stringify({complete, ...cap, models, progress}, null, 2));
+  const run = {rcu: RCU, parallel: PARALLEL};
+  writeFileSync(
+    `${FILE}.tmp`,
+    JSON.stringify({complete, ...cap, run, models, progress, throughput}, null, 2)
+  );
   renameSync(`${FILE}.tmp`, FILE);
 }
 
@@ -468,7 +546,8 @@ try {
   muteOutput();
   // A module namespace lists its exports by name.
   const models = [...new Set(Object.values(await import(MODELS)).filter(isLibModel))] as any[];
-  const client = new DynamoDBClient({});
+  // No SDK retries: a retry would hide a throttle. scanSegment counts each one, then backs off.
+  const client = new DynamoDBClient({maxAttempts: 1});
   const send: typeof client.send = async (command: any) => {
     try {
       return await client.send(command);
@@ -480,22 +559,48 @@ try {
     }
   };
 
-  const scanSegment = async (M: any, segment: number, total: number, pacer: Pacer) => {
+  const scanPage = async (input: ConstructorParameters<typeof ScanCommand>[0], meter: Meter) => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await send(new ScanCommand(input));
+      } catch (e) {
+        if (
+          !(e instanceof AwsCallError) ||
+          !THROTTLES.has(e.code) ||
+          attempt >= MAX_THROTTLE_RETRIES
+        )
+          throw e;
+        meter.throttle();
+        await sleep(Math.min(20_000, 100 * 2 ** attempt) * (0.5 + Math.random() / 2));
+      }
+    }
+  };
+
+  const scanSegment = async (
+    M: any,
+    segment: number,
+    total: number,
+    pacer: Pacer,
+    meter: Meter
+  ) => {
     const auditor = auditorOf(M);
     let ExclusiveStartKey: StoredItem | undefined;
     do {
       await pacer.wait();
-      const page = await send(
-        new ScanCommand({
+      const sent = Date.now();
+      const page = await scanPage(
+        {
           TableName: M.tableName,
           Segment: segment,
           TotalSegments: total,
-          Limit: PAGE_ITEMS,
           ReturnConsumedCapacity: 'TOTAL',
           ExclusiveStartKey
-        })
+        },
+        meter
       );
-      pacer.spend(page.ConsumedCapacity?.CapacityUnits ?? FULL_PAGE_UNITS);
+      const units = page.ConsumedCapacity?.CapacityUnits ?? FULL_PAGE_UNITS;
+      pacer.spend(units);
+      meter.page(Date.now() - sent, units, page.Items?.length ?? 0);
       auditor.add(page.Items ?? []);
       ExclusiveStartKey = page.LastEvaluatedKey;
     } while (ExclusiveStartKey);
@@ -514,15 +619,20 @@ try {
     return {model: M.name, table: M.tableName, segments: kept?.segments};
   });
   /** Scans the segments still to scan, a few at once; after a failed segment it starts no other. */
-  const scanTable = async (M: any, entry: Entry & {segments: Array<Tally | null>}) => {
+  const scanTable = async (
+    M: any,
+    entry: Entry & {segments: Array<Tally | null>},
+    budget: number,
+    meter: Meter
+  ) => {
     const total = entry.segments.length;
     const todo = scanned(entry.segments).flatMap((s, i) => (s ? [] : [i]));
-    const pacer = pacerOf(RCU);
+    const pacer = pacerOf(budget);
     let failure: {error: unknown} | undefined;
     const worker = async () => {
       for (let i = todo.shift(); i !== undefined && !failure; i = todo.shift()) {
         try {
-          entry.segments[i] = await scanSegment(M, i, total, pacer);
+          entry.segments[i] = await scanSegment(M, i, total, pacer, meter);
         } catch (error) {
           failure ??= {error};
           return;
@@ -537,10 +647,17 @@ try {
 
   for (const [i, M] of models.entries()) {
     const entry = entries[i]!;
+    const meter = meterOf();
+    let billing = 'unknown';
+    let budget = RCU;
     try {
       if (def(unwrap(M.schema))?.type !== 'object') throw new TypeError('not a Zod object schema');
       const {Table} = await send(new DescribeTableCommand({TableName: entry.table}));
       const bytes = Table?.TableSizeBytes ?? 0;
+      billing = Table?.BillingModeSummary?.BillingMode ?? 'PROVISIONED';
+      const provisioned = Table?.ProvisionedThroughput?.ReadCapacityUnits ?? 0;
+      if (billing === 'PROVISIONED' && provisioned > 0)
+        budget = Math.min(RCU, Math.max(1, provisioned / 2));
       // DynamoDB updates both about every six hours.
       print(
         `${entry.model}: about ${Table?.ItemCount ?? 0} items, ${(bytes / 2 ** 20).toFixed(1)} MiB`
@@ -550,10 +667,15 @@ try {
         {length: Math.max(1, Math.ceil(bytes / SEGMENT_BYTES))},
         () => null
       );
-      await scanTable(M, entry as Entry & {segments: Array<Tally | null>});
+      await scanTable(M, entry as Entry & {segments: Array<Tally | null>}, budget, meter);
     } catch (e) {
       entry.error = e instanceof AwsCallError ? e.code : classOf(e);
     }
+    const t = meter.finish(entry.model, billing, budget);
+    throughput.push(t);
+    print(
+      `${entry.model}: read ${t.units} units in ${(t.ms / 1000).toFixed(1)} s (${t.unitsPerSecond}/s, peak ${t.peakUnitsPerSecond}/s, budget ${budget}/s, ${billing}), ${t.pages} pages, page p50 ${t.pageMsP50} ms p99 ${t.pageMsP99} ms, ${t.throttles} throttles`
+    );
     const segments = entry.segments ?? [];
     const rows = segments.reduce((n, s) => n + (s?.rows ?? 0), 0);
     const failing = segments.reduce((n, s) => n + (s?.failingRows ?? 0), 0);

@@ -1,0 +1,93 @@
+# The row audit as a one-off CodeBuild job in the tables' own account and region, where a scan is not limited by a
+# developer machine's network. The role reads only: Scan and DescribeTable on the tables with the prefix, the
+# `GITHUB_TOKEN` parameter (to install a private package), and its own bucket. The job uploads the counts file
+# (`audit-<stage>.json`, counts and paths only) to the bucket; no row leaves the account.
+#
+#   aws cloudformation deploy --stack-name orm-equivalence-audit --capabilities CAPABILITY_NAMED_IAM \
+#     --template-file equivalence/local/aws/audit-stack.yml --parameter-overrides TablePrefix=<project>-<stage>
+#
+# The source is `source.zip` in the bucket: the repo with `.equivalence-local/new` (models module, package.json
+# and lockfile, no node_modules), built by `equivalence/local/aws/run-audit.sh`.
+AWSTemplateFormatVersion: '2010-09-09'
+Parameters:
+  TablePrefix:
+    Type: String
+    AllowedPattern: '[a-z0-9-]+'
+    Description: The prefix of every table the audit scans, without the trailing dash
+Resources:
+  Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire
+            Status: Enabled
+            ExpirationInDays: 14
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /codebuild/orm-equivalence-audit
+      RetentionInDays: 14
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: orm-equivalence-audit
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: codebuild.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: audit
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:Scan, dynamodb:DescribeTable]
+                Resource: !Sub arn:${AWS::Partition}:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${TablePrefix}-*
+              - Effect: Allow
+                Action: ssm:GetParameters
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/GITHUB_TOKEN
+              - Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectVersion, s3:PutObject]
+                Resource: !Sub ${Bucket.Arn}/*
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Logs.Arn
+  Project:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: orm-equivalence-audit
+      ServiceRole: !GetAtt Role.Arn
+      TimeoutInMinutes: 480
+      Source:
+        Type: S3
+        Location: !Sub ${Bucket}/source.zip
+        BuildSpec: packages/dynamodb-orm/equivalence/local/aws/buildspec.yml
+      Artifacts:
+        Type: S3
+        Location: !Ref Bucket
+        Path: results
+        Name: audit
+        Packaging: NONE
+      Environment:
+        Type: ARM_CONTAINER
+        ComputeType: BUILD_GENERAL1_LARGE
+        Image: aws/codebuild/amazonlinux-aarch64-standard:4.0
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref Logs
+Outputs:
+  Bucket:
+    Value: !Ref Bucket
