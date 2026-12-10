@@ -370,16 +370,29 @@ function transforms(s: $ZodType): boolean {
   });
 }
 
+function hasCallbackCheck(s: $ZodType, kinds: readonly string[]): boolean {
+  return (def(s).checks ?? []).some((c: $ZodType) => kinds.includes(def(c).check));
+}
+
 // No refine, transform or schema whose parse can run code of its own anywhere below `s`, including another catch.
 function parsesPlainly(s: $ZodType, seen = new Set<$ZodType>()): boolean {
   if (seen.has(s)) return true;
   seen.add(s);
   const d = def(s);
-  if (['catch', 'custom', 'function', 'lazy', 'promise', 'transform'].includes(d.type))
-    return false;
+  // A default or prefault may call a factory, which a second parse would call again.
+  const runsCode = [
+    'catch',
+    'custom',
+    'default',
+    'function',
+    'lazy',
+    'prefault',
+    'promise',
+    'transform'
+  ];
+  if (runsCode.includes(d.type)) return false;
   // A refine and an overwrite check run a callback, which a second parse would run again.
-  if ((d.checks ?? []).some((c: $ZodType) => ['custom', 'overwrite'].includes(def(c).check)))
-    return false;
+  if (hasCallbackCheck(s, ['custom', 'overwrite'])) return false;
   const children: $ZodType[] = [
     d.innerType,
     d.in,
@@ -421,6 +434,11 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
   // string is not read back as a Date. A Date marked with a storage stays one.
   const shapeOf = (s: $ZodType, root = false): Shape => {
     const shape = parsedShapeOf(s, root);
+    const canRestore = shape.type === 'value' ? shape.open !== undefined : isContainer(shape);
+    if (!canRestore) return shape;
+    // An overwrite check can reorder or rebuild the value, so its output need not line up with the input.
+    if ([...layers(s, true)].some((l) => hasCallbackCheck(l, ['overwrite'])))
+      return {...shape, caught: NEVER_PARSES} as Shape;
     // The outermost catch: any catch below it makes its schema not plain, so nothing restores.
     const caught = [...layers(s, true)].find((l) => def(l).type === 'catch');
     if (!caught) return shape;
@@ -432,8 +450,7 @@ function describe(schema: $ZodType, unknownKeys: UnknownKeys): Shape {
           return !(r instanceof Promise) && !r.issues;
         }
       : NEVER_PARSES;
-    if (shape.type === 'value') return shape.open ? {...shape, caught: parses} : shape;
-    return isContainer(shape) ? {...shape, caught: parses} : shape;
+    return {...shape, caught: parses} as Shape;
   };
   const parsedShapeOf = (s: $ZodType, root: boolean): Shape => {
     const shape = shapeOfInput(s, root);

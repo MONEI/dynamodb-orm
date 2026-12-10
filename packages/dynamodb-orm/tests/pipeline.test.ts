@@ -639,6 +639,51 @@ describe('toStoredItem', () => {
     expect(calls).toBe(parseCalls);
   });
 
+  it('restores nothing in a value whose overwrite check reorders it', () => {
+    const plan = planOf(
+      z.object({
+        id: z.string(),
+        refs: z.record(
+          z.string(),
+          z.array(z.object({v: z.string()})).overwrite((a) => [...a].reverse())
+        )
+      }),
+      {hashKey: 'id', unknownKeys: 'dynamoose'}
+    );
+
+    expect(
+      toStoredItem(plan, {id: 'x', refs: {h1: [{v: 'A', extra: 'e'}, {v: 'B'}]}}, create)
+    ).toStrictEqual({
+      id: {S: 'x'},
+      refs: {M: {h1: {L: [{M: {v: {S: 'B'}}}, {M: {v: {S: 'A'}}}]}}}
+    });
+  });
+
+  it('calls no default factory below a catch more often than the parse does', () => {
+    let calls = 0;
+    const schema = z.object({
+      id: z.string(),
+      refs: z.record(
+        z.string(),
+        z
+          .object({
+            v: z.string().default(() => {
+              calls++;
+              return 'made';
+            })
+          })
+          .catch({v: 'fallback'})
+      )
+    });
+    const item = {id: 'x', refs: {h1: {extra: 'e'}}};
+    toStoredItem(planOf(schema, {hashKey: 'id', unknownKeys: 'zod'}), item, create);
+    const parseCalls = calls;
+    calls = 0;
+    toStoredItem(planOf(schema, {hashKey: 'id', unknownKeys: 'dynamoose'}), item, create);
+
+    expect(calls).toBe(parseCalls);
+  });
+
   it('runs no refine below a catch more often than the parse does, and restores nothing below it', async () => {
     let calls = 0;
     const schema = z.object({
