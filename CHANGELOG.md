@@ -2,6 +2,12 @@
 
 All notable changes to `@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm-codemod` are recorded here.
 
+## codemod 0.1.2
+
+- `x.toJSON()` and `x?.toJSON()` on an item that a model read are converted also when a wrapper's item type
+  declares its own `toJSON` (a read with `attributes` in a shared model factory). Before, such a call was left
+  unchanged with no `TODO`, and `tsc` refused the output.
+
 ## dynamodb-orm 0.2.3
 
 - An update can remove one key of a `z.record` whose keys are optional (any key type but an enum or a literal),
