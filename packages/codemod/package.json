@@ -1,6 +1,6 @@
 {
   "name": "@monei-js/dynamodb-orm-codemod",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Codemod that migrates dynamoose code and schemas to dynamodb-orm and Zod.",
   "keywords": [
     "dynamodb",

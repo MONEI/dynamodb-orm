@@ -148,6 +148,15 @@ export function transformModels(ctx: Context): void {
     ) {
       // An untyped value can hold an item: dynamodb-orm items keep a toJSON() at run time, so the call stays.
       continue;
+    } else if (
+      name === 'toJSON' &&
+      call &&
+      call.getArguments().length === 0 &&
+      !fromDynamoose(pa.getNameNode().getSymbol()) &&
+      originOf(unwrap(receiver))
+    ) {
+      // A wrapper's item type can redeclare `toJSON` (a projected read); an item a model read is a dynamoose item.
+      toJSON(ctx, pa, call, receiver);
     } else if (!fromDynamoose(pa.getNameNode().getSymbol()) || isIndexKey(pa)) continue;
     else if (call && passesCallback(call)) {
       ctx.todo(
