@@ -20,4 +20,9 @@ export async function snapshot(id?: string) {
   return (order == null ? undefined : toJSON(order));
 }
 
+export async function created(id: string) {
+  const {createdAt} = (await OrderModel.get({id}))!;
+  return createdAt?.toJSON();
+}
+
 export const ordersTable = () => OrderModel.tableName;

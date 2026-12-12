@@ -153,6 +153,7 @@ export function transformModels(ctx: Context): void {
       call &&
       call.getArguments().length === 0 &&
       !fromDynamoose(pa.getNameNode().getSymbol()) &&
+      !isBoundPart(unwrap(receiver)) &&
       originOf(unwrap(receiver))
     ) {
       // A wrapper's item type can redeclare `toJSON` (a projected read); an item a model read is a dynamoose item.
@@ -956,6 +957,10 @@ const functionOf = (node: Node) =>
     (a) =>
       Node.isFunctionLikeDeclaration(a) || Node.isFunctionExpression(a) || Node.isArrowFunction(a)
   );
+
+/** A variable bound by destructuring (`const {a} = item`): a field of the value, not the value itself. */
+const isBoundPart = (node: Node): boolean =>
+  Node.isIdentifier(node) && Node.isBindingElement(node.getSymbol()?.getValueDeclaration());
 
 /**
  * A best guess at the model that made or read a value, to tell that the value is a dynamoose item. It never picks
