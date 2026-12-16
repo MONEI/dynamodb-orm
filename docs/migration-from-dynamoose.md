@@ -71,7 +71,9 @@ npx @monei-js/dynamodb-orm-codemod tsconfig.json
   `item.withDefaults()` become calls on the item's model, so they convert only where the codemod proves the
   table: the item comes from `new M(…)`, `M.get`, `M.batchGet` or `M.query`/`M.scan`, and `M` is an import,
   or a const set to one or to a `model(…)` call that the same run converts, that the file does not change
-  (`M.get = …`, `Object.assign(M, …)`). An import is trusted: the codemod does not check what the exporting
+  (`M.get = …`, `Object.assign(M, …)`). Every value the item can hold, in its declaration and in each plain `x = …` of the same
+  function, must come from that one model. A `save()` on an item that is new on one path and read on another gets a
+  TODO: `keepCreatedAt: true` would store the new item without `createdAt`. An import is trusted: the codemod does not check what the exporting
   file set it to, so an export of `Object.assign(M, {get: …})` is still rewritten. It does not follow an
   import to its `model(…)` call, as each model that a factory returns, or that a package ships as types
   only, would then get a TODO. Review these rewrites in the diff.
