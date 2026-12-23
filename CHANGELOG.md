@@ -11,7 +11,7 @@ All notable changes to `@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm-code
   needs this option.
 - A caller can change its array while a batch call runs. Before, a `batchPut` could lose the unprocessed items.
 - An abort during the `all(delay)` wait or the backoff of `batchGet`, `batchPut` and `batchDelete` rejects the call
-  at once. Before, it took effect only when the next request was sent. The error is still the SDK's `AbortError`.
+  at once, with an `AbortError` like the SDK's. Before, it took effect only when the next request was sent.
 - New method `pages()` on a query and a scan: `for await (const page of M.query('id').eq('x').pages())` reads page
   by page. Each page is one request, sent when the loop asks for it, and has the shape of a one-page `exec()`
   result. `break` stops the requests, and each loop starts again at the first page. `pages({client, abortSignal})`
