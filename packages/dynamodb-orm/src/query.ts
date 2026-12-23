@@ -383,7 +383,7 @@ export class Retriever<
     const segments = parallel
       ? await Promise.all(Array.from({length: parallel}, (_, Segment) => pages({Segment})))
       : [await pages({})];
-    return this.buildResponse(p, segments, times, count) as never;
+    return this.buildResponse(p, segments, {times, count}) as never;
   }
 
   /**
@@ -410,7 +410,7 @@ export class Retriever<
     const client = this.context.client(options);
     const {abortSignal} = options;
     const {kind} = this;
-    const buildPage = (segment: Segment) => this.buildResponse(p, [segment], 1);
+    const buildPage = (segment: Segment) => this.buildResponse(p, [segment], {times: 1});
     return {
       async *[Symbol.asyncIterator]() {
         // A copy: a client can change its input in place, and later pages and loops start from `input`.
@@ -427,7 +427,11 @@ export class Retriever<
   }
 
   /** The result of these segments. Reads no `settings`: the chain can change after its requests are built. */
-  private buildResponse(p: Plan, segments: Segment[], times: number, count?: boolean) {
+  private buildResponse(
+    p: Plan,
+    segments: Segment[],
+    {times, count}: {times: number; count?: boolean}
+  ) {
     const total = segments.reduce((n, x) => n + x.counted, 0);
     const scanned = segments.reduce((n, x) => n + x.scanned, 0);
     // DynamoDB's ScannedCount: dynamoose reads a `QueriedCount` that DynamoDB never returns, so its queriedCount is undefined.
