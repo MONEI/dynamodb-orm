@@ -212,13 +212,15 @@ the region and credentials from the environment.
   `createTableInput()` and `extend(methods)`. Read-only: `name`, `tableName`, `hashKey`, `rangeKey`, `schema`
   and `options`, what `model()` resolved (keys, indexes, combine, the storage of each Date path, Set paths with
   their stored type, the paths of defaults, timestamps, unknown keys).
+- `for await (const page of M.query(…).pages())` reads a query or a scan page by page, one request per page.
 - `M.transaction.create`, `update`, `delete` and `condition` build the entries of `transaction([...])`.
 - `setClient`, `getClient`, `setDefaults({prefix, suffix})`, `Condition`, `ifNotExists`,
   `isConditionalCheckFailed`, `orm` (the spy target for `transaction()`), and the errors `ConfigError`,
   `ExpressionError`, `ValidationError` and `MarshallError`. A `MarshallError` thrown while a stored item is read
   carries a `code`: `unreadableNumber`, `unsupportedType` or `protoKey`.
-- Every call takes a per-call `client` and `abortSignal` (queries and scans in `exec({…})`). A client that has the
-  request's method (the SDK's aggregated `DynamoDB`) gets that method call, as dynamoose made it.
+- Every call takes a per-call `client` and `abortSignal` (queries and scans in `exec({…})` or `pages({…})`).
+  A client that has the request's method (the SDK's aggregated `DynamoDB`) gets that method call, as dynamoose
+  made it.
 
 Dates are stored as epoch milliseconds, as dynamoose stores them, unless you set `defaultDateStorage` or a
 field's storage (`'iso'`, `'milliseconds'` or `'seconds'`). A codebase whose items hold ISO strings sets
