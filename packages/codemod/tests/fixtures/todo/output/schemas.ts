@@ -1,4 +1,6 @@
 import dynamoose from '@acme/dynamoose';
+import {model} from '@monei-js/dynamodb-orm';
+import {z} from 'zod';
 
 // TODO(dynamodb-orm): new Schema(): 'email' has a set modifier, which has no dynamodb-orm equivalent
 export const userSchema = new dynamoose.Schema({
@@ -51,3 +53,12 @@ enum Grade {
 }
 // TODO(dynamodb-orm): model(): 'grade': only an enum of string or number literals, or Object.values() of a string enum, converts
 export const Graded = dynamoose.model('Graded', new dynamoose.Schema({id: String, grade: {type: String, enum: Object.values(Grade)}}));
+
+// A property's own comment goes with the literal the conversion replaces, so it does not count as the marker.
+// TODO(dynamodb-orm): unknown dynamoose use: dynamoose.logger
+const notedSchema = z.object({
+  id: z.string(),
+  log: z.string().default(() => String(dynamoose.logger))
+});
+const notedOptions = {hashKey: 'id'} as const;
+export const NotedModel = model('noted', notedSchema, notedOptions);
