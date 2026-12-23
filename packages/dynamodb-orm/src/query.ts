@@ -1,5 +1,5 @@
 import type {DynamoDBClient, QueryCommandInput, ScanCommandInput} from '@aws-sdk/client-dynamodb';
-import {send as sendRequest} from './client.js';
+import {send as sendRequest, wait} from './client.js';
 import {Condition, type ConditionKey, type ElementAt, type ValueAt} from './condition.js';
 import {ExpressionError} from './errors.js';
 import {ExpressionContext, type KeyNode} from './expression/compile.js';
@@ -47,6 +47,14 @@ interface Settings {
   parallel?: number;
 }
 
+/** What one segment read: its pages, merged. */
+interface Segment {
+  items: StoredItem[];
+  counted: number;
+  scanned: number;
+  last?: StoredItem;
+}
+
 type Response<Kd extends Kind, Out> = Kd extends 'query'
   ? QueryResponse<Out>
   : Kd extends 'scan'
@@ -89,7 +97,7 @@ const isEmptyKey = (key: Record<string, unknown>) => Object.keys(key).length ===
 
 /**
  * A query or a scan, built with the dynamoose chain. Calls change the instance and return it.
- * Nothing is sent until `exec()`.
+ * Nothing is sent until `exec()`, or until a loop over `pages()` starts.
  */
 export class Retriever<
   Kd extends Kind,
@@ -342,7 +350,7 @@ export class Retriever<
     return input;
   }
 
-  /** `client` and `abortSignal` apply to every request of this call. */
+  /** `client` and `abortSignal` apply to every request of this call. An abort also ends an `all()` delay. */
   async exec(options: CallOptions = {}): Promise<C extends true ? Counted<Kd> : Response<Kd, Out>> {
     const p = this.context.plan();
     const input = this.request(p);
@@ -364,7 +372,7 @@ export class Retriever<
         all && page.LastEvaluatedKey && (all.max === 0 || requested < all.max);
         requested++
       ) {
-        if (all.delay > 0) await new Promise((resolve) => setTimeout(resolve, all.delay));
+        if (all.delay > 0) await wait(all.delay, abortSignal);
         page = await send({...extra, ExclusiveStartKey: page.LastEvaluatedKey});
         items.push(...(page.Items ?? []));
         counted += page.Count ?? 0;
@@ -375,12 +383,61 @@ export class Retriever<
     const segments = parallel
       ? await Promise.all(Array.from({length: parallel}, (_, Segment) => pages({Segment})))
       : [await pages({})];
+    return this.buildResponse(p, segments, {times, count}) as never;
+  }
 
+  /**
+   * The result page by page, for `for await`. Each page is one request, sent when the loop asks for it, and has the
+   * shape of a one-page `exec()` result. An empty page is still given. `limit()` is the maximum page size before the
+   * filter, not a total. Each loop starts again at the first page. This call reads the chain, the client and the
+   * table name: a later change to them has no effect. `client` and `abortSignal` apply to every request. Throws an
+   * `ExpressionError` after `all()`, `count()` or `parallel()`.
+   */
+  pages<Q extends 'query' | 'scan'>(
+    this: Retriever<Q, T, Out, K, false>,
+    options: CallOptions = {}
+  ): AsyncIterable<Response<Q, Out>> {
+    const {count, all, parallel} = this.settings;
+    if (count)
+      throw new ExpressionError(
+        'pages() has no items to give after count(): use count().all().exec()'
+      );
+    if (all) throw new ExpressionError('pages() already reads every page: remove all()');
+    if (parallel !== undefined)
+      throw new ExpressionError('pages() reads one position at a time: remove parallel()');
+    const p = this.context.plan();
+    // A copy: a start key in stored form is the caller's own object.
+    const input = structuredClone(this.request(p));
+    const client = this.context.client(options);
+    const {abortSignal} = options;
+    const {kind} = this;
+    const buildPage = (segment: Segment) => this.buildResponse(p, [segment], {times: 1});
+    return {
+      async *[Symbol.asyncIterator]() {
+        // A copy: a client can change its input in place, and later pages and loops start from `input`.
+        let next = {...input};
+        do {
+          const page = await sendRequest(client, kind, next, abortSignal);
+          const {Items: items = [], Count: counted = 0, ScannedCount: scanned = 0} = page;
+          const last = page.LastEvaluatedKey;
+          next = {...input, ExclusiveStartKey: last};
+          yield buildPage({items, counted, scanned, last}) as never;
+        } while (next.ExclusiveStartKey);
+      }
+    };
+  }
+
+  /** The result of these segments. Reads no `settings`: the chain can change after its requests are built. */
+  private buildResponse(
+    p: Plan,
+    segments: Segment[],
+    {times, count}: {times: number; count?: boolean}
+  ) {
     const total = segments.reduce((n, x) => n + x.counted, 0);
     const scanned = segments.reduce((n, x) => n + x.scanned, 0);
     // DynamoDB's ScannedCount: dynamoose reads a `QueriedCount` that DynamoDB never returns, so its queriedCount is undefined.
     const countName = this.kind === 'query' ? 'queriedCount' : 'scannedCount';
-    if (count) return {count: total, [countName]: scanned} as never;
+    if (count) return {count: total, [countName]: scanned};
     // As dynamoose merges pages: one key, or one per unfinished segment of a parallel scan.
     const lastKeys = segments.flatMap((x) => (x.last ? [unmarshallItem(x.last)] : []));
     const items = segments.flatMap((x) => x.items).map((item) => fromStoredItem(p, item));
@@ -389,7 +446,7 @@ export class Retriever<
       count: total,
       [countName]: scanned,
       [this.kind === 'query' ? 'timesQueried' : 'timesScanned']: times
-    }) as never;
+    });
   }
 }
 

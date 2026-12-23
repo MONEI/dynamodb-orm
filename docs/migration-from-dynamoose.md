@@ -77,6 +77,12 @@ npx @monei-js/dynamodb-orm-codemod tsconfig.json
   file set it to, so an export of `Object.assign(M, {get: …})` is still rewritten. It does not follow an
   import to its `model(…)` call, as each model that a factory returns, or that a package ships as types
   only, would then get a TODO. Review these rewrites in the diff.
+- **Unprocessed keys and items.** A read of `unprocessedKeys` or `unprocessedItems` on a batch result
+  (`r.unprocessedKeys`, `const {unprocessedItems} = …` or `({unprocessedItems: x} = …)`) gets a TODO, see
+  [Batches](#batches). Some reads get none, for example `r['unprocessedItems']`, `'unprocessedItems' in r`, a
+  computed key in a pattern, an assignment pattern that is nested or in a `for…of` head, and a read from a value
+  with a type of your own (a helper's result type, an annotated variable, or a fallback such as
+  `ok ? await M.batchPut(…) : {unprocessedItems: [] as Row[]}`). Search for both names.
 - **Exit code.** 0 when nothing is left to do, 1 when a TODO is left, 2 for a bad command line, 3 when the
   codemod failed. A TODO is left when the run finds a shape that it cannot convert, also with `--dry-run`
   and also when an earlier run marked that shape. The codemod counts shapes, not comments: a
@@ -138,7 +144,7 @@ file's path and new text), `todos` (`file`, `line`, `message`) and `sdkImports`.
 
 - **Item instances.** An item is a plain object (with a non-enumerable `toJSON`, see [tests that change](#tests-that-change)): there is no `item.save()`, `item.delete()` (use
   `M.delete(key)`), `item.original()` or `item.populate()`.
-- **Callbacks.** Every method returns a Promise.
+- **Callbacks.** A call that sends requests returns a Promise, and `pages()` returns an async iterable.
 - **`populate` and serializers.**
 - **`dynamoose.type.*`.** Declare the field in the schema. `COMBINE` becomes the `combine` option.
 - **Attribute `get` and `set` modifiers, and `forceDefault`.** A Zod transform does the work of a `set`
@@ -429,11 +435,55 @@ await Promise.all(ids.map(Account.mustGet)); // methods are bound to the model
 - `consistent()` and `count()` turn their setting on. They do not toggle it.
 - `all(delay)` waits only before each next page.
 - When a global and a local index both fit the conditions, the global one is chosen.
-- `exec({client, abortSignal})` sets the client and the abort signal of every request of that call. Without
-  them, `query` and `scan` use the model's client or `setClient()`.
+- `exec({client, abortSignal})` and `pages({client, abortSignal})` set the client and the abort signal of every
+  request of that call. Without them, `query` and `scan` use the model's client or `setClient()`.
 - `startAt({})` and `startAt(undefined)` start at the beginning. A `parallel()` scan's `lastKey` can be an
   array, one key per unfinished segment (its type says so; a plain scan's `lastKey` is one key). `startAt()`
   does not take it, because one request takes one key.
+
+`pages()` reads a query or a scan page by page. Each page is one request, sent when the loop asks for it, and
+has the shape of a one-page `exec()` result. This job continues where an earlier run stopped:
+
+```ts
+import {model} from '@monei-js/dynamodb-orm';
+import {z} from 'zod';
+
+const Reading = model(
+  'Reading',
+  z.object({sensor: z.string(), at: z.number(), value: z.number()}),
+  {hashKey: 'sensor', rangeKey: 'at'}
+);
+const Job = model(
+  'Job',
+  z.object({
+    id: z.string(),
+    lastKey: z.record(z.string(), z.unknown()).optional(),
+    finished: z.boolean().optional()
+  }),
+  {hashKey: 'id'}
+);
+
+const job = await Job.get('export');
+if (!job?.finished) {
+  const readings = Reading.query('sensor').eq('s1').limit(100).startAt(job?.lastKey);
+  for await (const page of readings.pages()) {
+    for (const reading of page) console.log(reading.at, reading.value);
+    if (page.lastKey) await Job.update('export', {lastKey: page.lastKey});
+  }
+  await Job.update('export', {finished: true});
+}
+```
+
+- The job stores its position after each page. A run that stops inside a page reads that whole page again, so an
+  item can be handled twice.
+- The last page has no `lastKey`, and `startAt(undefined)` starts at the beginning. So store the end separately,
+  as `finished` does here.
+- `limit()` is the maximum page size before the filter, not a total. A page can be empty, because of the filter
+  or at the end, and is still given.
+- `break` in the inner `for` loop leaves only that page. `break` in the `for await` loop stops the requests.
+- Each loop over one `pages()` result starts again at its first page.
+- `pages()` throws an `ExpressionError` after `all()`, `count()` or `parallel()`. The last two also do not
+  compile.
 
 ## Transactions
 
@@ -474,16 +524,44 @@ try {
 - `batchGet` keeps the order of the keys. With `attributes`, it also reads the key attributes, so each item
   can take its place. dynamoose drops an item whose key it did not read.
 - `batchPut` checks every item before it sends anything. A failed check rejects the call.
-- Keys and items DynamoDB leaves unprocessed are sent again with backoff. Those left at the end do not throw:
-  `batchGet` returns them in `.unprocessedKeys`, as stored keys; `batchPut` in `unprocessedItems`, as the items
-  you passed, so you can pass them again; `batchDelete` in `unprocessedItems`, as stored keys.
-- An SDK error rejects the call. Two equal keys throw an `ExpressionError` before sending.
 - Each `BatchGetItem` reads up to 100 keys and each `BatchWriteItem` writes up to 25 items; the requests
   run in parallel. What is left unprocessed is sent again up to 5 times, after a full-jitter exponential
-  backoff from 50 ms. The model option `batchRetries` sets how many times; `batchRetries: 0` returns it at
-  once, as dynamoose does (for code that retries on its own).
+  backoff from 50 ms. The model option `batchRetries` sets how many times; `batchRetries: 0` sends each request
+  once.
+- When keys or items are still unprocessed after the retries, the call throws an `UnprocessedError`. The other
+  keys and items are processed. `e.unprocessed` holds the keys or items left, as you passed them and in that
+  order. `e.items` holds the items a `batchGet` read; it is `undefined` for a write. dynamoose does not retry,
+  and resolves with what is left.
+- The error does not know the model's types. Cast `e.unprocessed` to `KeyInputOf<typeof M>[]`, or to
+  `CreateInputOf<typeof M>[]` for a `batchPut`. Cast `e.items` to `ItemOf<typeof M>[]`.
+- With `{returnUnprocessed: true}`, the call resolves and returns what is left: `batchGet` in
+  `.unprocessedKeys`, as stored keys; `batchPut` in `unprocessedItems`, as the items you passed; `batchDelete`
+  in `unprocessedItems`, as stored keys. Code that retries on its own sets `batchRetries: 0` on the model and
+  passes this option.
+- On a model with a key transform or a `set` hook, do not pass the returned stored keys again: they would be
+  transformed twice. Catch the error and pass `e.unprocessed`.
+- A `batchPut` of `e.unprocessed` is a new write: it makes new defaults and timestamps.
+- An SDK error rejects the call unchanged. The other requests of the call go on, so a rejected `batchPut` or
+  `batchDelete` can be partly done. Two equal keys throw an `ExpressionError` before sending.
 - `batchGet(keys, {client, abortSignal})`, `batchPut(items, {…})` and `batchDelete(keys, {…})` take a per-call
   client and abort signal. Without them, they use the model's client or `setClient()`.
+
+```ts
+import {setTimeout} from 'node:timers/promises';
+import {type KeyInputOf, model, UnprocessedError} from '@monei-js/dynamodb-orm';
+import {z} from 'zod';
+
+const Session = model('Session', z.object({id: z.string()}), {hashKey: 'id'});
+
+try {
+  await Session.batchDelete(['s1', 's2']);
+} catch (e) {
+  if (!(e instanceof UnprocessedError)) throw e;
+  // Wait, then send only the keys that are left. You can also put them on a queue.
+  await setTimeout(1000);
+  await Session.batchDelete(e.unprocessed as KeyInputOf<typeof Session>[]);
+}
+```
 
 ## Stricter checks
 
@@ -512,6 +590,7 @@ dynamodb-orm throws where dynamoose skipped, warned or sent a bad request.
   condition, key or batch is an `ExpressionError`. A value that cannot be stored is a `MarshallError`. A
   `MarshallError` thrown while a stored item is read carries a `code`: `unreadableNumber`, `unsupportedType` or
   `protoKey`. Its message can quote a stored value; the `code` does not.
+  A batch with keys or items left unprocessed after the retries is an `UnprocessedError`, see [Batches](#batches).
   `update(item)` with an argument that is not an object throws a `TypeError`. SDK errors are re-thrown
   unchanged.
 
@@ -530,6 +609,9 @@ dynamodb-orm throws where dynamoose skipped, warned or sent a bad request.
 - A `Condition` prints as `Condition {}` in a snapshot, as dynamoose's did: its state is in private fields.
 - A model module mocked with `vi.mock()` makes instances (`new M(x)`) that print as `undefined`, as an automocked
   dynamoose item did: the model's prototype holds a `toJSON`, which the automock mocks.
+- A batch call whose stub client always leaves keys or items unprocessed rejects with an `UnprocessedError`
+  after the retries. To test the returned values, pass `returnUnprocessed: true` to the call. The model option
+  `batchRetries: 0` skips the backoff.
 
 ## Allowlisted differences
 
@@ -590,3 +672,7 @@ dynamodb-orm only, because it drops dynamoose's `a.b` attributes on read (D12).
 18. **D18. An update that removes the `createdAt` timestamp** throws an `ExpressionError`. dynamoose 4.2.0
     removes the attribute. With a default on the field, this lib would otherwise write the update's time as the
     creation time.
+19. **D19. A [batch call](#batches) that leaves keys or items unprocessed** sends them again. If any are still
+    left after the retries, it throws an `UnprocessedError`, unless the call has `returnUnprocessed: true`.
+    dynamoose 4.2.0 does not retry, and resolves with what is left. No entry: no case of the suite leaves
+    anything unprocessed.

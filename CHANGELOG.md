@@ -2,6 +2,28 @@
 
 All notable changes to `@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm-codemod` are recorded here.
 
+## dynamodb-orm 0.3.0
+
+- **Breaking:** `batchGet`, `batchPut` and `batchDelete` throw an `UnprocessedError` when DynamoDB leaves keys or
+  items unprocessed after the retries. Before, the call resolved, and only `unprocessedKeys` or `unprocessedItems`
+  showed it. `e.unprocessed` holds the keys or items as you passed them, and `e.items` the items a `batchGet` read.
+  Pass `{returnUnprocessed: true}` to get the old result. Code that sets `batchRetries: 0` and retries on its own
+  needs this option.
+- A caller can change its array while a batch call runs. Before, a `batchPut` could lose the unprocessed items.
+- An abort during the `all(delay)` wait or the backoff of `batchGet`, `batchPut` and `batchDelete` rejects the call
+  at once, with an `AbortError` like the SDK's. Before, it took effect only when the next request was sent.
+- New method `pages()` on a query and a scan: `for await (const page of M.query('id').eq('x').pages())` reads page
+  by page. Each page is one request, sent when the loop asks for it, and has the shape of a one-page `exec()`
+  result. `break` stops the requests, and each loop starts again at the first page. `pages({client, abortSignal})`
+  sets the client and the abort signal of every request. `pages()` after `all()`, `count()` or `parallel()` throws
+  an `ExpressionError`. `exec()` sends the same requests and gives the same results as before.
+
+## codemod 0.1.4
+
+- A read of `unprocessedKeys` or `unprocessedItems` on a dynamoose batch result gets a TODO, because the call now
+  throws instead. The migration guide names the reads that it can miss. The TODO names `returnUnprocessed`, which
+  needs `dynamodb-orm` 0.3.0.
+
 ## codemod 0.1.3
 
 - `x.save()` is proven by the rule `x.delete()`, `x.withDefaults()` and `spyOn(x, 'save')` already used, so the
