@@ -179,3 +179,20 @@ export function assignOwn() {
   ({unprocessedItems: mine} = own);
   return mine;
 }
+
+// The methods.set statement goes, and the marker must not go with it.
+export const Moved = createOrderModel().extend({
+  /**
+   * Reads one.
+   * @param id
+   */
+  async one(id: string) {
+    // TODO(dynamodb-orm): populate has no dynamodb-orm equivalent
+    return (await OrderModel.batchGet([{id}])).populate();
+  },
+  // One marker for the parameter and the body: a second run finds it from both.
+  // TODO(dynamodb-orm): unknown dynamoose use: dynamoose.logger
+  logged(id: string, log = dynamoose.logger) {
+    return [id, log, dynamoose.logger];
+  }
+});
