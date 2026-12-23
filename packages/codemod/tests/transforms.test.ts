@@ -251,6 +251,8 @@ describe('unknown shapes', () => {
       // In a parameter and in the body of a function that moves to extend().
       [153, 'unknown dynamoose use: dynamoose.logger'],
       [153, 'unknown dynamoose use: dynamoose.logger'],
+      // A parameter whose own comment is the same marker.
+      [166, 'unknown dynamoose use: dynamoose.logger'],
       // A dynamoose import as the method.
       [155, 'unknown dynamoose use: dynamoose.logger'],
       [2, 'no dynamodb-orm type for ModelType (@acme/dynamoose/dist/General)'],
@@ -266,13 +268,13 @@ describe('unknown shapes', () => {
     const second = await migrate({tsconfig: tsconfig('todo', 'output'), dryRun: true});
     expect(second.changed).toEqual([]);
     // Less the 2 of type-imports.ts: the rewrite that needed the value is done, and its marker stays.
-    expect(second.todos).toHaveLength(75);
+    expect(second.todos).toHaveLength(76);
   });
 
   it('make the CLI exit 1 and list them', async () => {
     const lines: string[] = [];
     expect(await main([tsconfig('todo', 'input'), '--dry-run'], (l) => lines.push(l))).toBe(1);
-    expect(lines).toContain('77 TODO(s) left in the code:');
+    expect(lines).toContain('78 TODO(s) left in the code:');
     expect(
       lines.filter((l) => l.includes('unknown.ts:8 unknown dynamoose use: dynamoose.logger'))
     ).toHaveLength(1);

@@ -160,3 +160,8 @@ Moved.methods.set('left', (r: Batch, {unprocessedKeys}: Batch) => [
   unprocessedKeys,
   r.unprocessedKeys
 ]);
+// The parameter's own comment does not move, so it does not count as the marker.
+Moved.methods.set('noted', (
+  // TODO(dynamodb-orm): unknown dynamoose use: dynamoose.logger
+  to = dynamoose.logger
+) => to);

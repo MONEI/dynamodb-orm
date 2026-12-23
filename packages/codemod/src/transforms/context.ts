@@ -168,15 +168,14 @@ export class Context {
 
   /**
    * Records a TODO and marks the enclosing statement with it once. A parameter or a type of an object literal's
-   * method marks the method. A marker above the node or anything around it counts too: a rewrite can move one
-   * there, and a second run must add nothing.
+   * method marks the method. A marker above a statement, method or property further out counts too: a rewrite can
+   * move one there, and a second run must add nothing.
    */
   todo(node: Node, text: string): void {
     // A message can quote multi-line source; the line comment must stay one line.
     const message = text.replace(/\s+/g, ' ');
-    // The comments above the file are those above its first statement, which say nothing about the others.
-    const around = [node, ...node.getAncestors()].filter((n) => !Node.isSourceFile(n));
-    const target = around.find((n) => Node.isStatement(n) || isObjectMethod(n)) ?? node;
+    const around = [node, ...node.getAncestors()];
+    const target = around.find(isMarkable) ?? node;
     this.todos.push({file: this.file.getFilePath(), line: node.getStartLineNumber(), message});
     const comment = `// ${TODO}${message}`;
     const start = target.getStart();
@@ -186,7 +185,12 @@ export class Context {
       about.push(node);
       return;
     }
-    if (around.some((n) => this.getCommentsAbove(n).includes(comment))) return;
+    const isMarked = around.some(
+      (n) =>
+        (isMarkable(n) || Node.isPropertyAssignment(n) || Node.isShorthandPropertyAssignment(n)) &&
+        this.getCommentsAbove(n).includes(comment)
+    );
+    if (isMarked) return;
     const nodes = [node];
     this.marked.set(key, nodes);
     const marker = `${comment}\n${this.indentAt(start)}`;
@@ -208,8 +212,10 @@ export class Context {
   }
 }
 
-const isObjectMethod = (node: Node): boolean =>
-  Node.isMethodDeclaration(node) && Node.isObjectLiteralExpression(node.getParent());
+/** A statement, or a method of an object literal: what a TODO marker goes above. */
+const isMarkable = (node: Node): boolean =>
+  Node.isStatement(node) ||
+  (Node.isMethodDeclaration(node) && Node.isObjectLiteralExpression(node.getParent()));
 
 const isDynamooseFile = (path: string): boolean => DYNAMOOSE_FILE.test(path);
 

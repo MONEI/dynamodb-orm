@@ -205,6 +205,11 @@ export const Moved = createOrderModel().extend({
     unprocessedKeys,
     r.unprocessedKeys
   ];
+  },
+  // The parameter's own comment does not move, so it does not count as the marker.
+  // TODO(dynamodb-orm): unknown dynamoose use: dynamoose.logger
+  noted(to = dynamoose.logger) {
+    return to;
   }
 });
 const readBatch = () => OrderModel.batchGet(['o1']);
