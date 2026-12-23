@@ -56,6 +56,8 @@ export class Context {
   readonly sdk = new Set<string>();
   /** Import bindings the rewrites left unused, by import declaration. */
   readonly drops = new Map<ImportDeclaration, Set<Node>>();
+  /** New local names of dynamoose imports that stay next to a target import of the same name. */
+  readonly aliases = new Map<Node, string>();
   /** Uses of a dynamoose binding another transform handled: `true` rewritten, `false` marked with a TODO. */
   readonly claimed = new Map<ts.Node, boolean>();
   /** The dynamoose `model(…)` calls this run converts: only their models prove the table of an item. */
@@ -80,9 +82,15 @@ export class Context {
     this.drops.set(decl, (this.drops.get(decl) ?? new Set()).add(binding));
   }
 
+  /** Replaces a node or a range. The name in `{x}` or `export {x}` keeps its key or its export name. */
   replace(at: Node | readonly [number, number], text: string | (() => string)): void {
     const [start, end] = Node.isNode(at) ? [at.getStart(), at.getEnd()] : at;
-    this.edits.push({start, end, text: typeof text === 'string' ? () => text : text});
+    const render = typeof text === 'string' ? () => text : text;
+    this.edits.push({
+      start,
+      end,
+      text: Node.isNode(at) ? () => keepName(at, render()) : render
+    });
   }
 
   /**
@@ -168,8 +176,8 @@ export class Context {
 
   /**
    * Records a TODO and marks the enclosing statement with it once. A parameter or a type of an object literal's
-   * method marks the method. A marker above a statement, method or property further out counts too: a rewrite can
-   * move one there, and a second run must add nothing.
+   * method marks the method. A marker above a statement or method further out, or above a property of
+   * `extend({...})`, counts too: a rewrite can move one there, and a second run must add nothing.
    */
   todo(node: Node, text: string): void {
     // A message can quote multi-line source; the line comment must stay one line.
@@ -186,9 +194,7 @@ export class Context {
       return;
     }
     const isMarked = around.some(
-      (n) =>
-        (isMarkable(n) || Node.isPropertyAssignment(n) || Node.isShorthandPropertyAssignment(n)) &&
-        this.getCommentsAbove(n).includes(comment)
+      (n) => (isMarkable(n) || isExtendProperty(n)) && this.getCommentsAbove(n).includes(comment)
     );
     if (isMarked) return;
     const nodes = [node];
@@ -216,6 +222,50 @@ export class Context {
 const isMarkable = (node: Node): boolean =>
   Node.isStatement(node) ||
   (Node.isMethodDeclaration(node) && Node.isObjectLiteralExpression(node.getParent()));
+
+/** A property of the methods in `M.extend({...})`, other than a method. */
+function isExtendProperty(node: Node): boolean {
+  if (!Node.isPropertyAssignment(node) && !Node.isShorthandPropertyAssignment(node)) return false;
+  const call = node.getParent().getParent();
+  const callee = Node.isCallExpression(call) ? call.getExpression() : undefined;
+  return Node.isPropertyAccessExpression(callee) && callee.getName() === 'extend';
+}
+
+/**
+ * The symbol an identifier refers to. In `{x}` and `export {x}` that is the variable or the import, not the key or
+ * the export.
+ */
+export function getReferredSymbol(id: Node): MorphSymbol | undefined {
+  const parent = id.getParent();
+  if (Node.isShorthandPropertyAssignment(parent) && parent.getNameNode() === id)
+    return parent.getValueSymbol();
+  if (isExportedName(id))
+    return id.getParentIfKindOrThrow(SyntaxKind.ExportSpecifier).getLocalTargetSymbol();
+  return id.getSymbol();
+}
+
+/** The `x` of `export {x}` or `export {x as y}`. */
+export function isExportedName(id: Node): boolean {
+  const parent = id.getParent();
+  return (
+    Node.isExportSpecifier(parent) &&
+    parent.getNameNode() === id &&
+    !parent.getExportDeclaration().hasModuleSpecifier()
+  );
+}
+
+/** `text` in place of the name `node`, with the key or the export name the shorthand form gave. */
+function keepName(node: Node, text: string): string {
+  const parent = node.getParent();
+  const name = node.getText();
+  if (text === name) return text;
+  if (Node.isShorthandPropertyAssignment(parent) && parent.getNameNode() === node)
+    return `${name}: ${text}`;
+  return isExportedName(node) &&
+    !node.getParentIfKindOrThrow(SyntaxKind.ExportSpecifier).getAliasNode()
+    ? `${text} as ${name}`
+    : text;
+}
 
 const isDynamooseFile = (path: string): boolean => DYNAMOOSE_FILE.test(path);
 

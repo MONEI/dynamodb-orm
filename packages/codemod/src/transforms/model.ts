@@ -15,6 +15,7 @@ import {
   type Context,
   fromDynamoose,
   isConstDeclaration,
+  isExportedName,
   isModel,
   isPlainReference,
   isStableReference,
@@ -711,6 +712,7 @@ function readBefore(
     (r) =>
       r.getStart() > decl.getEnd() &&
       r.getStart() < end &&
+      !isExportedName(r) &&
       !calls.some((c) => c.containsRange(r.getPos(), r.getEnd())) &&
       !r.getFirstAncestor(
         (a) =>
@@ -778,13 +780,17 @@ function method(ctx: Context, decl: VariableDeclaration, call: CallExpression): 
       return undefined;
     }
   }
+  // `this` has no type in a parameter's default, where the model's own name works.
+  const inBody = refs.filter(
+    (r) => !f.getParameters().some((p) => p.containsRange(r.getPos(), r.getEnd()))
+  );
   const body = f.getBody();
   const returns = f.getReturnTypeNode();
   const docs = commentTexts
     .map((c, i) => `${i === commentTexts.length - 1 ? withParamTags(c, f) : c}\n`)
     .join('');
   return {
-    refs,
+    refs: inBody,
     render: () => {
       const types = f.getTypeParameters().map((t) => ctx.text(t));
       const params = methodParameters(ctx, f);

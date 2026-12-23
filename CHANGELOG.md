@@ -2,6 +2,17 @@
 
 All notable changes to `@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm-codemod` are recorded here.
 
+## codemod 0.1.6
+
+- The codemod sees a use in the short forms `{x}` and `export {x}`. Before, it could delete or rename an import that
+  such a form still used, with no TODO, so the converted file did not compile. The same applies to a model and a schema
+  of the file. The key or the export name stays: `{C}` becomes `{C: Condition}`.
+- `export {transaction as tx}` exports dynamodb-orm's `transaction`. Before, it became invalid code.
+- When some `model(...)` calls of a file convert and others do not, the dynamoose import that stays gets another name:
+  `model as dynamooseModel`. Before, the file had two imports named `model`.
+- The model's name stays in a parameter's default. Before, it became `this`, which TypeScript refuses there.
+- A TODO is no longer lost when the same comment is already above a property of a schema that converts.
+
 ## codemod 0.1.5
 
 - A method that moves into `.extend({...})` keeps the value of its multi-line strings. Before, the codemod also

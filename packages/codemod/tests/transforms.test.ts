@@ -162,8 +162,22 @@ describe('unknown shapes', () => {
         "new Schema(): saveUnknown '*': only '**' and '<Object attribute>.**' convert; 'lines': an Array converts only with a schema of one element type; logSchema is used other than as model()'s schema: logSchema.getHashKey"
       ],
       [20, 'new Schema(): a model() of this schema does not convert'],
+      // In a property of a schema that converts, below the same comment.
+      [44, 'unknown dynamoose use: dynamoose.logger'],
       // shadowed.ts: a local type takes the dynamodb-orm name at one use of the import.
       [1, 'GetOptions: this file already has its own GetOptions: rename it, then run again'],
+      // short-forms.ts: a use in {x} is a use: of a model read before its methods.set, of a schema, and of an
+      // import, which stays, under another name when the converted code needs the same one.
+      [
+        16,
+        'methods.set: EarlyModel is read at module load before this call, so the methods cannot move to its declaration'
+      ],
+      [8, "model(): 'at' has a set modifier, which has no dynamodb-orm equivalent"],
+      [19, 'model(): its schema does not convert'],
+      [18, "new Schema(): sharedSchema is used other than as model()'s schema: sharedSchema"],
+      [5, 'unknown dynamoose use: dynamoose.logger'],
+      [12, 'unknown dynamoose use: dynamoose.logger'],
+      [9, 'dynamoose.model: define the model with model(name, schema, options)'],
       // type-imports.ts: a type-only import gives no value to the rewritten code.
       [
         2,
@@ -268,13 +282,13 @@ describe('unknown shapes', () => {
     const second = await migrate({tsconfig: tsconfig('todo', 'output'), dryRun: true});
     expect(second.changed).toEqual([]);
     // Less the 2 of type-imports.ts: the rewrite that needed the value is done, and its marker stays.
-    expect(second.todos).toHaveLength(76);
+    expect(second.todos).toHaveLength(84);
   });
 
   it('make the CLI exit 1 and list them', async () => {
     const lines: string[] = [];
     expect(await main([tsconfig('todo', 'input'), '--dry-run'], (l) => lines.push(l))).toBe(1);
-    expect(lines).toContain('78 TODO(s) left in the code:');
+    expect(lines).toContain('86 TODO(s) left in the code:');
     expect(
       lines.filter((l) => l.includes('unknown.ts:8 unknown dynamoose use: dynamoose.logger'))
     ).toHaveLength(1);
