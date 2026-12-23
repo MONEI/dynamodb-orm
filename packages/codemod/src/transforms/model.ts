@@ -676,7 +676,7 @@ function extendMethods(ctx: Context, handled: Set<Node>): void {
     const typeNode = decl.getTypeNode();
     if (typeNode) ctx.replace([decl.getNameNode().getEnd(), typeNode.getEnd()], '');
     ctx.replace(init, () => {
-      const body = methods.map((m) => indentLines(m!.render(), `${indent}  `)).join(',\n');
+      const body = methods.map((m) => indentLines(ctx, m!.render(), `${indent}  `)).join(',\n');
       return `${ctx.text(base)}.extend({\n${body}\n${indent}})`;
     });
     for (const call of calls) ctx.remove(call.getParentOrThrow());
@@ -746,7 +746,8 @@ function method(ctx: Context, decl: VariableDeclaration, call: CallExpression): 
   if (Node.isIdentifier(fn))
     return {
       refs: [],
-      render: () => comments + (fn.getText() === key ? key : `${key}: ${fn.getText()}`)
+      render: () =>
+        comments + ctx.takeMarkers(fn) + (fn.getText() === key ? key : `${key}: ${fn.getText()}`)
     };
   const f = fn as ArrowFunction | FunctionExpression;
   if (Node.isArrowFunction(f) && hasOwnThis(f)) {
@@ -787,8 +788,10 @@ function method(ctx: Context, decl: VariableDeclaration, call: CallExpression): 
     render: () => {
       const types = f.getTypeParameters().map((t) => ctx.text(t));
       const params = methodParameters(ctx, f);
-      const block = Node.isBlock(body) ? ctx.text(body) : `{\n  return ${ctx.text(body)};\n}`;
-      return `${docs}${f.isAsync() ? 'async ' : ''}${Node.isFunctionExpression(f) && f.isGenerator() ? '*' : ''}${key}${
+      const block = Node.isBlock(body)
+        ? ctx.text(body)
+        : `{\n${indentLines(ctx, `${ctx.takeMarkers(body)}return `, '  ')}${ctx.text(body)};\n}`;
+      return `${docs}${ctx.takeMarkers(f)}${f.isAsync() ? 'async ' : ''}${Node.isFunctionExpression(f) && f.isGenerator() ? '*' : ''}${key}${
         types.length > 0 ? `<${types.join(', ')}>` : ''
       }(${params.join(', ')})${returns ? `: ${ctx.text(returns)}` : ''} ${block}`;
     }
@@ -943,13 +946,34 @@ const scopeOf = (node: Node) =>
 const hasOwnThis = (f: ArrowFunction) =>
   f.getDescendantsOfKind(SyntaxKind.ThisKeyword).some((t) => scopeOf(t) === scopeOf(f));
 
-function indentLines(text: string, indent: string): string {
+/** Indents the text of a method, except the lines that start inside a string, where the indent is part of the value. */
+function indentLines(ctx: Context, text: string, indent: string): string {
+  const inString = findLinesInStrings(ctx, text);
   return text
     .split('\n')
-    .map((line, i) =>
-      i === 0 || line.length === 0 ? `${i === 0 ? indent : ''}${line}` : `  ${line}`
-    )
+    .map((line, i) => {
+      if (i === 0) return `${indent}${line}`;
+      return line.length === 0 || inString.has(i) ? line : `  ${line}`;
+    })
     .join('\n');
+}
+
+/** The lines of a method's text that start inside a template or a string with a line continuation. */
+function findLinesInStrings(ctx: Context, text: string): Set<number> {
+  const source = `({${text}})`;
+  // The path tells a .tsx file, where an apostrophe in JSX text starts no string.
+  const file = ts.createSourceFile(ctx.file.getFilePath(), source, ts.ScriptTarget.Latest);
+  const getLineAt = (pos: number) => source.slice(0, pos).split('\n').length - 1;
+  const lines = new Set<number>();
+  const visit = (node: ts.Node): void => {
+    if (ts.isStringLiteral(node) || ts.isTemplateLiteralToken(node)) {
+      const last = getLineAt(node.end);
+      for (let line = getLineAt(node.getStart(file)) + 1; line <= last; line++) lines.add(line);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return lines;
 }
 
 /** Removes an interface or type alias of this file that only the dropped type annotation used. */

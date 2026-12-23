@@ -30,6 +30,8 @@ interface Edit {
   start: number;
   end: number;
   text: () => string;
+  /** The nodes a TODO marker is about. */
+  about?: Node[];
 }
 
 // dynamoose, or a scoped dynamoose package (`@<scope>/dynamoose`).
@@ -63,7 +65,8 @@ export class Context {
   private readonly edits: Edit[] = [];
   private readonly consumed = new Set<Edit>();
   private readonly removals = new Set<Edit>();
-  private readonly marked = new Set<string>();
+  /** The nodes of each marker, by its position and comment. */
+  private readonly marked = new Map<string, Node[]>();
   private readonly full: string;
 
   constructor(
@@ -142,31 +145,65 @@ export class Context {
     return out + this.full.slice(pos, end);
   }
 
+  /**
+   * The markers above the statement of `node` that are only about nodes in it, for a rewrite that moves `node` and
+   * removes the statement.
+   */
+  takeMarkers(node: Node): string {
+    const outside = this.edits.filter(
+      (e) =>
+        !this.consumed.has(e) &&
+        e.start < node.getStart() &&
+        e.about !== undefined &&
+        e.about.every((n) => node.containsRange(n.getPos(), n.getEnd()))
+    );
+    for (const e of outside) this.consumed.add(e);
+    return outside.map((e) => e.text()).join('');
+  }
+
   render(): string {
     this.consumed.clear();
     return this.slice(0, this.full.length);
   }
 
-  /** Records a TODO and marks the enclosing statement with it once, so a second run adds nothing. */
+  /**
+   * Records a TODO and marks the enclosing statement with it once. A parameter or a type of an object literal's
+   * method marks the method. A marker above a statement, method or property further out counts too: a rewrite can
+   * move one there, and a second run must add nothing.
+   */
   todo(node: Node, text: string): void {
     // A message can quote multi-line source; the line comment must stay one line.
     const message = text.replace(/\s+/g, ' ');
-    const statement = Node.isStatement(node)
-      ? node
-      : (node.getFirstAncestor(Node.isStatement) ?? node);
+    const around = [node, ...node.getAncestors()];
+    const target = around.find(isMarkable) ?? node;
     this.todos.push({file: this.file.getFilePath(), line: node.getStartLineNumber(), message});
     const comment = `// ${TODO}${message}`;
-    const start = statement.getStart();
+    const start = target.getStart();
     const key = `${start}\0${comment}`;
-    if (this.marked.has(key)) return;
-    this.marked.add(key);
+    const about = this.marked.get(key);
+    if (about) {
+      about.push(node);
+      return;
+    }
+    const isMarked = around.some(
+      (n) =>
+        (isMarkable(n) || Node.isPropertyAssignment(n) || Node.isShorthandPropertyAssignment(n)) &&
+        this.getCommentsAbove(n).includes(comment)
+    );
+    if (isMarked) return;
+    const nodes = [node];
+    this.marked.set(key, nodes);
+    const marker = `${comment}\n${this.indentAt(start)}`;
+    this.edits.push({start, end: start, text: () => marker, about: nodes});
+  }
+
+  private getCommentsAbove(node: Node): string[] {
     // A marker on the line of the token before (a loop body without braces) is that token's trailing comment.
-    const pos = statement.getFullStart();
-    const present = [
+    const pos = node.getFullStart();
+    return [
       ...(ts.getTrailingCommentRanges(this.full, pos) ?? []),
       ...(ts.getLeadingCommentRanges(this.full, pos) ?? [])
-    ].some((r) => this.full.slice(r.pos, r.end) === comment);
-    if (!present) this.replace([start, start], `${comment}\n${this.indentAt(start)}`);
+    ].map((r) => this.full.slice(r.pos, r.end));
   }
 
   /** The whitespace before `pos` on its line. */
@@ -174,6 +211,11 @@ export class Context {
     return /^[ \t]*/.exec(this.full.slice(this.full.lastIndexOf('\n', pos - 1) + 1))![0];
   }
 }
+
+/** A statement, or a method of an object literal: what a TODO marker goes above. */
+const isMarkable = (node: Node): boolean =>
+  Node.isStatement(node) ||
+  (Node.isMethodDeclaration(node) && Node.isObjectLiteralExpression(node.getParent()));
 
 const isDynamooseFile = (path: string): boolean => DYNAMOOSE_FILE.test(path);
 

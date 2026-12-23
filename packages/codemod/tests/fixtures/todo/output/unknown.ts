@@ -1,4 +1,4 @@
-import dynamoose from '@acme/dynamoose';
+import dynamoose, {logger} from '@acme/dynamoose';
 // TODO(dynamodb-orm): no dynamodb-orm type for ModelType (@acme/dynamoose/dist/General)
 import type {ModelType} from '@acme/dynamoose/dist/General';
 // TODO(dynamodb-orm): cannot resolve @unresolved/dynamoose: install it and check that the tsconfig resolves it, then run again
@@ -179,3 +179,38 @@ export function assignOwn() {
   ({unprocessedItems: mine} = own);
   return mine;
 }
+
+// The methods.set statement goes, and the marker must not go with it.
+export const Moved = createOrderModel().extend({
+  /**
+   * Reads one.
+   * @param id
+   */
+  async one(id: string) {
+    // TODO(dynamodb-orm): populate has no dynamodb-orm equivalent
+    return (await OrderModel.batchGet([{id}])).populate();
+  },
+  // One marker for the parameter and the body: a second run finds it from both.
+  // TODO(dynamodb-orm): unknown dynamoose use: dynamoose.logger
+  logged(id: string, log = dynamoose.logger) {
+    return [id, log, dynamoose.logger];
+  },
+  // A dynamoose import as the method: its marker moves above the property.
+  // TODO(dynamodb-orm): unknown dynamoose use: dynamoose.logger
+  log: logger,
+  // The body's marker is recorded before the parameter's: still one, above the method.
+  // TODO(dynamodb-orm): unprocessedKeys: dynamodb-orm's batch calls throw an UnprocessedError when keys or items are left after the retries: drop this check, or pass {returnUnprocessed: true} to the call
+  left(r: Batch, {unprocessedKeys}: Batch) {
+    return [
+    unprocessedKeys,
+    r.unprocessedKeys
+  ];
+  },
+  // The parameter's own comment does not move, so it does not count as the marker.
+  // TODO(dynamodb-orm): unknown dynamoose use: dynamoose.logger
+  noted(to = dynamoose.logger) {
+    return to;
+  }
+});
+const readBatch = () => OrderModel.batchGet(['o1']);
+type Batch = Awaited<ReturnType<typeof readBatch>>;
