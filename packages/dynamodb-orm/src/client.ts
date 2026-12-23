@@ -101,12 +101,12 @@ export function send<M extends keyof Io>(
 export function wait(ms: number, abortSignal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (abortSignal?.aborted) return resolve();
-    const done = () => {
+    const finish = () => {
       clearTimeout(timer);
-      abortSignal?.removeEventListener('abort', done);
+      abortSignal?.removeEventListener('abort', finish);
       resolve();
     };
-    const timer = setTimeout(done, ms);
-    abortSignal?.addEventListener('abort', done);
+    const timer = setTimeout(finish, ms);
+    abortSignal?.addEventListener('abort', finish);
   });
 }

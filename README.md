@@ -200,7 +200,7 @@ object after you mark its fields, because a mark returns a new, uncompiled schem
 | `set`                 | the whole-item hook, see the [migration guide](docs/migration-from-dynamoose.md#the-whole-item-set-hook) |
 | `prefix`, `suffix`    | the table name is `${prefix}${name}${suffix}`; overrides `setDefaults()`                                 |
 | `client`              | the `DynamoDBClient` of this model; overrides `setClient()`                                              |
-| `batchRetries`        | how often a batch resends what DynamoDB left unprocessed. Default `5`; `0` returns it at once            |
+| `batchRetries`        | how often a batch resends what DynamoDB left unprocessed. Default `5`; `0` sends each request once       |
 | `unknownKeys`         | `'zod'` (default) or `'dynamoose'`, see [unknown keys](docs/migration-from-dynamoose.md#unknown-keys)    |
 
 Without `setClient()` or a `client` option, the first call builds `new DynamoDBClient({})`, which reads
@@ -214,10 +214,12 @@ the region and credentials from the environment.
   and `options`, what `model()` resolved (keys, indexes, combine, the storage of each Date path, Set paths with
   their stored type, the paths of defaults, timestamps, unknown keys).
 - `for await (const page of M.query(…).pages())` reads a query or a scan page by page, one request per page.
+- A batch call throws an `UnprocessedError` when keys or items are left unprocessed after the retries. With
+  `{returnUnprocessed: true}` it returns them instead, see [Batches](docs/migration-from-dynamoose.md#batches).
 - `M.transaction.create`, `update`, `delete` and `condition` build the entries of `transaction([...])`.
 - `setClient`, `getClient`, `setDefaults({prefix, suffix})`, `Condition`, `ifNotExists`,
   `isConditionalCheckFailed`, `orm` (the spy target for `transaction()`), and the errors `ConfigError`,
-  `ExpressionError`, `ValidationError` and `MarshallError`. A `MarshallError` thrown while a stored item is read
+  `ExpressionError`, `UnprocessedError`, `ValidationError` and `MarshallError`. A `MarshallError` thrown while a stored item is read
   carries a `code`: `unreadableNumber`, `unsupportedType` or `protoKey`.
 - Every call takes a per-call `client` and `abortSignal` (queries and scans in `exec({…})` or `pages({…})`).
   A client that has the request's method (the SDK's aggregated `DynamoDB`) gets that method call, as dynamoose
