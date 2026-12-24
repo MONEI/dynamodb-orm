@@ -2,9 +2,7 @@
 
 All notable changes to `@monei-js/dynamodb-orm` and `@monei-js/dynamodb-orm-codemod` are recorded here.
 
-## Unreleased
-
-### codemod
+## codemod 0.1.7
 
 - A file with CRLF line endings keeps them. Before, the codemod wrote it with LF, so git could show every line as
   changed. It could also leave a blank first line, and spaces on the blank lines of a moved method. A file with both
