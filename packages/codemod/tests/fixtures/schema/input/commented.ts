@@ -72,7 +72,8 @@ export const tagSchema = new dynamoose.Schema(
     id: String
     // the name as typed
     , name: String // not trimmed
-    /* unused */ , color: String,
+    /* unused */ , color: String, /* a hex code */
+    // both parts, in this order
     key: {type: dynamoose.type.COMBINE([/* first */ 'id', 'name'])},
     owner: {type: String, index: {name: /* kept */ 'owner-index'}},
     meta: {type: Object, schema: {/* any key */}}

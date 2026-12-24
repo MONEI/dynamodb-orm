@@ -53,7 +53,8 @@ export const tagSchema = z.object({
   // the name as typed
   name: z.string().optional(), // not trimmed
   /* unused */
-  color: z.string().optional(),
+  color: z.string().optional(), /* a hex code */
+  // both parts, in this order
   key: z.string().optional(),
   owner: z.string().optional(),
   /* any key */

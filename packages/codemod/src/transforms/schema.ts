@@ -203,7 +203,7 @@ class SchemaReader {
     this.notes = this.takeCommentsIn(created ?? definition, [...this.zod, ...this.entries.flat()]);
   }
 
-  /** The options object of a statement, which `getOptionsNotes` go above. */
+  /** The options object of a statement. The notes of `getOptionsNotes` go above it. */
   options(): Piece[] {
     return ['{', ...join(this.entries, ', '), '}'];
   }
